@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: orbit-frontend
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://orbit-backend-j2rw.onrender.com/api
