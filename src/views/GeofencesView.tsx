@@ -54,14 +54,14 @@ export const GeofencesView: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-extrabold text-slate-900">Geofence Zones</h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Click anywhere on the map to pin an Office Tracking perimeter
+        <h1 className="text-xl font-bold text-[#0F1F17] tracking-tight">Geofence Zones</h1>
+        <p className="text-xs text-[#5C7265] mt-0.5">
+          Click anywhere on the map to pin coordinates for Office Geofenced tracking
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-8 bg-white rounded-xl border border-[#DCE7E0] p-4 space-y-4">
           <OrbitMap
             markers={[
               ...zones.map((z) => ({
@@ -70,7 +70,7 @@ export const GeofencesView: React.FC = () => {
                 longitude: Number(z.longitude),
                 title: z.name,
                 subtitle: `${z.radius}m radius`,
-                color: '#10B981',
+                color: '#16A34A',
               })),
               ...(hasDraft
                 ? [
@@ -78,8 +78,8 @@ export const GeofencesView: React.FC = () => {
                       id: 'draft',
                       latitude: draftLat,
                       longitude: draftLng,
-                      title: name || 'New Pin',
-                      color: '#4F46E5',
+                      title: name || 'Selected Coordinate',
+                      color: '#14532D',
                     },
                   ]
                 : []),
@@ -90,7 +90,7 @@ export const GeofencesView: React.FC = () => {
                 latitude: Number(z.latitude),
                 longitude: Number(z.longitude),
                 radius: Number(z.radius),
-                color: '#10B981',
+                color: '#16A34A',
               })),
               ...(hasDraft
                 ? [
@@ -99,7 +99,7 @@ export const GeofencesView: React.FC = () => {
                       latitude: draftLat,
                       longitude: draftLng,
                       radius: Number(radius) || 250,
-                      color: '#4F46E5',
+                      color: '#14532D',
                     },
                   ]
                 : []),
@@ -109,17 +109,17 @@ export const GeofencesView: React.FC = () => {
               setLatitude(c.latitude.toFixed(6));
               setLongitude(c.longitude.toFixed(6));
             }}
-            className="h-[380px] w-full rounded-xl overflow-hidden"
+            className="h-[390px] w-full rounded-lg overflow-hidden border border-[#E7EFEA]"
           />
 
-          <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2">
+          <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-[#EBF2EE]">
             <input
               type="text"
-              placeholder="Zone Name (e.g. Orbit HQ)"
+              placeholder="Zone Name (e.g. Regional Hub)"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
-              className="sm:col-span-2 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold"
+              className="sm:col-span-2 px-3 py-2 rounded-lg bg-[#FAFCFB] border border-[#D4E2D9] text-xs text-[#0F1F17] focus:outline-none focus:border-[#15803D]"
             />
             <input
               type="number"
@@ -128,7 +128,7 @@ export const GeofencesView: React.FC = () => {
               value={latitude}
               onChange={(e) => setLatitude(e.target.value)}
               required
-              className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold"
+              className="px-3 py-2 rounded-lg bg-[#FAFCFB] border border-[#D4E2D9] text-xs font-mono text-[#0F1F17] focus:outline-none focus:border-[#15803D]"
             />
             <input
               type="number"
@@ -137,55 +137,56 @@ export const GeofencesView: React.FC = () => {
               value={longitude}
               onChange={(e) => setLongitude(e.target.value)}
               required
-              className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold"
+              className="px-3 py-2 rounded-lg bg-[#FAFCFB] border border-[#D4E2D9] text-xs font-mono text-[#0F1F17] focus:outline-none focus:border-[#15803D]"
             />
             <div className="sm:col-span-2 flex items-center gap-2">
-              <label className="text-xs font-bold text-slate-600 shrink-0">Radius (m):</label>
+              <label className="text-xs font-medium text-[#4B5E53] shrink-0">Radius (m):</label>
               <input
                 type="number"
                 min={25}
                 value={radius}
                 onChange={(e) => setRadius(e.target.value)}
                 required
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold"
+                className="w-full px-3 py-2 rounded-lg bg-[#FAFCFB] border border-[#D4E2D9] text-xs text-[#0F1F17] focus:outline-none focus:border-[#15803D]"
               />
             </div>
             <button
               type="submit"
               disabled={saving}
-              className="sm:col-span-2 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-500 inline-flex items-center justify-center gap-1.5"
+              className="sm:col-span-2 px-4 py-2 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
             >
-              <Plus className="w-4 h-4" /> {saving ? 'Saving...' : 'Add Geofence Zone'}
+              <Plus className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Geofence Zone'}
             </button>
           </form>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
-          <h3 className="text-sm font-extrabold text-slate-900 mb-3">
+        <div className="lg:col-span-4 bg-white rounded-xl border border-[#DCE7E0] p-5">
+          <h2 className="text-sm font-semibold text-[#0F1F17] mb-3">
             Configured Zones ({zones.length})
-          </h3>
+          </h2>
           <div className="space-y-2.5">
             {zones.map((z) => (
               <div
                 key={z.id}
-                className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2"
+                className="p-3 rounded-lg bg-[#F9FCFA] border border-[#E5EFE8] flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-slate-900 truncate">{z.name}</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {Number(z.latitude).toFixed(5)}, {Number(z.longitude).toFixed(5)} • {z.radius}m
+                  <p className="text-xs font-semibold text-[#0F1F17] truncate">{z.name}</p>
+                  <p className="text-[11px] font-mono text-[#5C7265] mt-0.5 tabular-nums">
+                    {Number(z.latitude).toFixed(5)}, {Number(z.longitude).toFixed(5)} &bull; {z.radius}m
                   </p>
                 </div>
                 <button
                   onClick={() => handleDelete(z.id)}
-                  className="p-2 rounded-lg text-rose-500 hover:bg-rose-50"
+                  className="p-1.5 rounded-lg text-[#B91C1C] hover:bg-[#FEF2F2]"
+                  title="Remove zone"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
             ))}
             {zones.length === 0 && (
-              <p className="text-xs text-slate-400 text-center py-8">No geofence zones yet.</p>
+              <p className="text-xs text-[#7A8D82] text-center py-8">No geofence zones yet.</p>
             )}
           </div>
         </div>

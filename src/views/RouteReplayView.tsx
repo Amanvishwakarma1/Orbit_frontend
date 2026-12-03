@@ -121,10 +121,10 @@ export const RouteReplayView: React.FC<RouteReplayViewProps> = ({
         id: 'start',
         latitude: Number(visible[0].latitude),
         longitude: Number(visible[0].longitude),
-        title: 'Start of Route',
+        title: 'Route Origin',
         subtitle: new Date(visible[0].timestamp).toLocaleTimeString(),
-        color: '#10B981',
-        radius: 8,
+        color: '#16A34A',
+        radius: 7,
       },
     ];
     if (active) {
@@ -136,8 +136,8 @@ export const RouteReplayView: React.FC<RouteReplayViewProps> = ({
         subtitle: `${new Date(active.timestamp).toLocaleTimeString()} • ${active.provider || 'GPS'} (±${Math.round(
           Number(active.accuracy) || 0
         )}m)`,
-        color: '#4F46E5',
-        radius: 9,
+        color: '#14532D',
+        radius: 8,
       });
     }
     return list;
@@ -147,18 +147,18 @@ export const RouteReplayView: React.FC<RouteReplayViewProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-extrabold text-slate-900">Historical Route Replay</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Step-by-step breadcrumb playback, distance, and coverage audit
+          <h1 className="text-xl font-bold text-[#0F1F17] tracking-tight">Historical Route Replay</h1>
+          <p className="text-xs text-[#5C7265] mt-0.5">
+            Verify field movements, distance covered, and raw vs accepted coordinate pings
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {users.length > 0 && (
             <select
               value={selectedUserId}
               onChange={(e) => setSelectedUserId(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
+              className="px-3 py-2 rounded-lg bg-white border border-[#D4E2D9] text-xs font-medium text-[#0F1F17] focus:outline-none focus:border-[#15803D]"
             >
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -171,11 +171,11 @@ export const RouteReplayView: React.FC<RouteReplayViewProps> = ({
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
+            className="px-3 py-2 rounded-lg bg-white border border-[#D4E2D9] text-xs font-medium text-[#0F1F17] focus:outline-none focus:border-[#15803D]"
           />
           <button
             onClick={loadRoute}
-            className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-500 transition inline-flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition"
           >
             <RouteIcon className="w-3.5 h-3.5" />
             {loading ? 'Loading...' : 'Load Route'}
@@ -183,27 +183,29 @@ export const RouteReplayView: React.FC<RouteReplayViewProps> = ({
         </div>
       </div>
 
-      {/* Stats Strip */}
+      {/* Unified Summary Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
-          <p className="text-xs font-semibold text-slate-500">Valid Waypoints</p>
-          <p className="text-xl font-black text-slate-900 mt-0.5">{points.length}</p>
+        <div className="bg-white rounded-xl p-4 border border-[#DCE7E0]">
+          <p className="text-xs font-medium text-[#5C7265]">Valid Waypoints</p>
+          <p className="text-xl font-bold text-[#0F1F17] tabular-nums mt-1">{points.length}</p>
         </div>
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
-          <p className="text-xs font-semibold text-slate-500">Distance Covered</p>
-          <p className="text-xl font-black text-indigo-600 mt-0.5">{distanceKm} km</p>
+        <div className="bg-white rounded-xl p-4 border border-[#DCE7E0]">
+          <p className="text-xs font-medium text-[#5C7265]">Distance Covered</p>
+          <p className="text-xl font-bold text-[#15803D] tabular-nums mt-1">{distanceKm} km</p>
         </div>
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
-          <p className="text-xs font-semibold text-slate-500">Total Raw Pings</p>
-          <p className="text-xl font-black text-slate-900 mt-0.5">{routeData?.totalRaw ?? 0}</p>
+        <div className="bg-white rounded-xl p-4 border border-[#DCE7E0]">
+          <p className="text-xs font-medium text-[#5C7265]">Raw Device Pings</p>
+          <p className="text-xl font-bold text-[#0F1F17] tabular-nums mt-1">
+            {routeData?.totalRaw ?? 0}
+          </p>
         </div>
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
-          <p className="text-xs font-semibold text-slate-500">Current Speed</p>
-          <p className="text-xl font-black text-cyan-600 mt-0.5">{speed}x</p>
+        <div className="bg-white rounded-xl p-4 border border-[#DCE7E0]">
+          <p className="text-xs font-medium text-[#5C7265]">Playback Rate</p>
+          <p className="text-xl font-bold text-[#0F1F17] tabular-nums mt-1">{speed}x</p>
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 space-y-4">
+      <div className="bg-white rounded-xl border border-[#DCE7E0] p-4 space-y-3.5">
         <OrbitMap
           markers={markers}
           polylines={
@@ -214,26 +216,25 @@ export const RouteReplayView: React.FC<RouteReplayViewProps> = ({
                       latitude: Number(p.latitude),
                       longitude: Number(p.longitude),
                     })),
-                    color: '#4F46E5',
+                    color: '#15803D',
                     weight: 4,
                   },
                 ]
               : []
           }
           fitBoundsKey={`replay-${selectedUserId}-${date}-${points.length}`}
-          className="h-[460px] w-full rounded-xl overflow-hidden"
+          className="h-[460px] w-full rounded-lg overflow-hidden border border-[#E7EFEA]"
         />
 
-        {/* Playback Controls */}
-        <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-100">
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#E7EFEA]">
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
                 setPlaying(false);
                 setCursor(0);
               }}
-              className="p-2.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200"
-              title="Reset"
+              className="p-2 rounded-lg bg-[#EFF5F1] text-[#3B4E43] hover:bg-[#DCE7E0]"
+              title="Reset to start"
             >
               <RotateCcw className="w-4 h-4" />
             </button>
@@ -243,16 +244,16 @@ export const RouteReplayView: React.FC<RouteReplayViewProps> = ({
                 if (cursor >= points.length - 1) setCursor(0);
                 setPlaying((p) => !p);
               }}
-              className="px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-500 inline-flex items-center gap-1.5"
+              className="px-4 py-2 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+              {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               {playing ? 'Pause' : 'Play Route'}
             </button>
             <button
               onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 5 : 1))}
-              className="px-3 py-2.5 rounded-xl bg-indigo-50 text-indigo-600 text-xs font-extrabold"
+              className="px-3 py-2 rounded-lg bg-[#EAF5EE] text-[#14532D] border border-[#C6E4D0] text-xs font-semibold tabular-nums"
             >
-              {speed}x Speed
+              {speed}x
             </button>
           </div>
 
@@ -265,12 +266,12 @@ export const RouteReplayView: React.FC<RouteReplayViewProps> = ({
               setPlaying(false);
               setCursor(Number(e.target.value));
             }}
-            className="flex-1 min-w-[180px] accent-indigo-600"
+            className="flex-1 min-w-[180px] accent-[#15803D]"
           />
 
-          <span className="text-xs font-bold text-slate-600">
+          <span className="text-xs font-medium font-mono text-[#4B5E53] tabular-nums">
             {active
-              ? `${new Date(active.timestamp).toLocaleTimeString()} (${cursor + 1}/${points.length})`
+              ? `${new Date(active.timestamp).toLocaleTimeString()} • ${cursor + 1}/${points.length}`
               : '0 / 0'}
           </span>
         </div>

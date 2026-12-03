@@ -4,14 +4,27 @@ export default {
   theme: {
     extend: {
       colors: {
-        obsidian: '#060B16',
-        navy: '#0B1224',
-        surfaceDark: '#0F172A',
-        indigoPrimary: '#4F46E5',
-        cyanGlow: '#22D3EE',
+        canvas: '#F6FAF7',
+        panel: '#FFFFFF',
+        sageSurface: '#EFF5F1',
+        sageBorder: '#DCE7E0',
+        forest: {
+          50: '#F0FDF4',
+          100: '#DCFCE7',
+          200: '#BBF7D0',
+          600: '#16A34A',
+          700: '#15803D',
+          800: '#166534',
+          900: '#14532D',
+        },
+        ink: {
+          primary: '#0F1F17',
+          secondary: '#4B5E53',
+          muted: '#73857A',
+        },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
       },
     },
   },

@@ -44,7 +44,7 @@ export const OrbitMap: React.FC<OrbitMapProps> = ({
   zoom = 13,
   fitBoundsKey,
   onMapClick,
-  className = 'h-[420px] w-full rounded-2xl',
+  className = 'h-[420px] w-full rounded-xl',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -57,17 +57,19 @@ export const OrbitMap: React.FC<OrbitMapProps> = ({
 
     const initialCenter: [number, number] = center
       ? [center.latitude, center.longitude]
-      : [20.5937, 78.9629];
+      : [22.5, 78.9];
 
     const map = L.map(containerRef.current, {
       center: initialCenter,
-      zoom: center ? zoom : 3,
+      zoom: center ? zoom : 4,
       zoomControl: true,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    // Clean editorial Positron light map tiles with crisp typography
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
+      subdomains: 'abcd',
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
     }).addTo(map);
 
     const group = L.layerGroup().addTo(map);
@@ -110,9 +112,9 @@ export const OrbitMap: React.FC<OrbitMapProps> = ({
       const pts: L.LatLngTuple[] = line.coordinates.map((c) => [c.latitude, c.longitude]);
       pts.forEach((pt) => boundsPoints.push(pt));
       L.polyline(pts, {
-        color: line.color || '#4F46E5',
+        color: line.color || '#15803D',
         weight: line.weight || 4,
-        opacity: 0.9,
+        opacity: 0.92,
       }).addTo(layer);
     });
 
@@ -121,10 +123,10 @@ export const OrbitMap: React.FC<OrbitMapProps> = ({
       boundsPoints.push(pt);
       L.circle(pt, {
         radius: circle.radius,
-        color: circle.color || '#4F46E5',
-        fillColor: circle.color || '#4F46E5',
+        color: circle.color || '#16A34A',
+        fillColor: circle.color || '#22C55E',
         fillOpacity: 0.14,
-        weight: 2,
+        weight: 1.75,
       }).addTo(layer);
     });
 
@@ -132,17 +134,17 @@ export const OrbitMap: React.FC<OrbitMapProps> = ({
       const pt: L.LatLngTuple = [marker.latitude, marker.longitude];
       boundsPoints.push(pt);
       const circleMarker = L.circleMarker(pt, {
-        radius: marker.radius || 8,
+        radius: marker.radius || 7,
         color: '#FFFFFF',
         weight: 2.5,
-        fillColor: marker.color || '#4F46E5',
+        fillColor: marker.color || '#15803D',
         fillOpacity: 1,
       });
 
       if (marker.title || marker.subtitle) {
-        const html = `<div style="font-family:Inter,sans-serif;min-width:140px">
-          <div style="font-weight:700;color:#0f172a;font-size:13px">${marker.title || ''}</div>
-          ${marker.subtitle ? `<div style="color:#475569;font-size:11px;margin-top:2px">${marker.subtitle}</div>` : ''}
+        const html = `<div style="font-family:Inter,sans-serif;min-width:140px;padding:2px 0">
+          <div style="font-weight:600;color:#0F1F17;font-size:12.5px">${marker.title || ''}</div>
+          ${marker.subtitle ? `<div style="color:#4B5E53;font-size:11px;margin-top:2px">${marker.subtitle}</div>` : ''}
         </div>`;
         circleMarker.bindPopup(html);
       }
@@ -152,7 +154,7 @@ export const OrbitMap: React.FC<OrbitMapProps> = ({
     if (center) {
       map.setView([center.latitude, center.longitude], zoom, { animate: true });
     } else if (boundsPoints.length > 0 && fitBoundsKey !== undefined) {
-      map.fitBounds(boundsPoints, { padding: [40, 40], maxZoom: 16 });
+      map.fitBounds(boundsPoints, { padding: [36, 36], maxZoom: 16 });
     }
   }, [markers, circles, polylines, center?.latitude, center?.longitude, zoom, fitBoundsKey]);
 

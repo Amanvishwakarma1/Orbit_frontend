@@ -10,25 +10,30 @@
 
 body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background-color: #f4f7fb;
-  color: #0f172a;
+  background-color: #f6faf7;
+  color: #0f1f17;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
 }
 
-/* Clean custom scrollbars */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Restrained custom scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
+  background: rgba(21, 128, 61, 0.22);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
-/* Fix Leaflet container z-index inside Tailwind modals */
 .leaflet-container {
   font-family: 'Inter', system-ui, sans-serif;
+  background: #edf4ef;
   z-index: 10;
 }

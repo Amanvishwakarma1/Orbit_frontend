@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
-  LayoutDashboard,
-  Radio,
+  LayoutGrid,
+  Radar,
   Route,
   Clock,
   Camera,
   ShieldCheck,
   Users,
-  Sliders,
+  SlidersHorizontal,
   LogOut,
   Menu,
   X,
@@ -24,6 +24,16 @@ import { PhotosView } from './views/PhotosView';
 import { GeofencesView } from './views/GeofencesView';
 import { UsersView } from './views/UsersView';
 import { SettingsView } from './views/SettingsView';
+
+interface NavSection {
+  title: string;
+  items: Array<{
+    id: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    adminOnly?: boolean;
+  }>;
+}
 
 export default function App() {
   const [user, setUser] = useState<OrbitUser | null>(() => (getToken() ? getStoredUser() : null));
@@ -63,16 +73,36 @@ export default function App() {
 
   const isAdmin = String(user.role).toUpperCase() === 'ADMIN';
 
-  const navItems = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard, adminOnly: false },
-    { id: 'live-map', label: 'Live Fleet Map', icon: Radio, adminOnly: true },
-    { id: 'replay', label: 'Route Replay', icon: Route, adminOnly: false },
-    { id: 'sessions', label: 'Tracking Sessions', icon: Clock, adminOnly: false },
-    { id: 'photos', label: 'Geo-Tagged Photos', icon: Camera, adminOnly: false },
-    { id: 'geofences', label: 'Geofence Zones', icon: ShieldCheck, adminOnly: true },
-    { id: 'users', label: 'Users', icon: Users, adminOnly: true },
-    { id: 'settings', label: 'System Settings', icon: Sliders, adminOnly: true },
-  ].filter((item) => !item.adminOnly || isAdmin);
+  const sections: NavSection[] = [
+    {
+      title: 'Telemetry',
+      items: [
+        { id: 'overview', label: 'Overview', icon: LayoutGrid },
+        { id: 'live-map', label: 'Live Fleet Radar', icon: Radar, adminOnly: true },
+        { id: 'replay', label: 'Route Replay', icon: Route },
+        { id: 'sessions', label: 'Tracking Sessions', icon: Clock },
+      ],
+    },
+    {
+      title: 'Visual Logs',
+      items: [{ id: 'photos', label: 'GPS-Tagged Photos', icon: Camera }],
+    },
+    {
+      title: 'Administration',
+      items: [
+        { id: 'geofences', label: 'Geofence Zones', icon: ShieldCheck, adminOnly: true },
+        { id: 'users', label: 'Team Directory', icon: Users, adminOnly: true },
+        { id: 'settings', label: 'System Policy', icon: SlidersHorizontal, adminOnly: true },
+      ],
+    },
+  ]
+    .map((sec) => ({
+      ...sec,
+      items: sec.items.filter((i) => !i.adminOnly || isAdmin),
+    }))
+    .filter((sec) => sec.items.length > 0);
+
+  const flatItems = sections.flatMap((s) => s.items);
 
   const openReplay = (userId: string, date: string) => {
     setReplayTarget({ userId, date });
@@ -85,63 +115,79 @@ export default function App() {
     setUser(null);
   };
 
-  const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-[#060B16] text-white border-r border-slate-800/80">
-      <div className="p-5 flex items-center justify-between border-b border-slate-800/80">
-        <div className="flex items-center gap-3">
-          <img src="./orbit-logo.png" alt="Orbit" className="w-9 h-9 rounded-xl" />
-          <div>
-            <div className="font-black text-base tracking-tight text-white">Orbit</div>
-            <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-400">
-              Web Command
-            </div>
+  const renderSidebar = () => (
+    <div className="flex flex-col h-full bg-[#FFFFFF] border-r border-[#DCE7E0] select-none">
+      {/* Brand Lockup */}
+      <div className="h-14 px-5 flex items-center justify-between border-b border-[#E7EFEA]">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-[#E6F4EA] border border-[#C6E4D0] flex items-center justify-center overflow-hidden">
+            <img src="./orbit-logo.png" alt="Orbit" className="w-7 h-7 rounded-md object-cover" />
+          </div>
+          <div className="leading-tight">
+            <div className="text-sm font-bold text-[#0F1F17] tracking-tight">Orbit</div>
+            <div className="text-[10px] font-medium text-[#5C7265]">Operations Console</div>
           </div>
         </div>
         <button
           onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white"
+          className="lg:hidden p-1.5 rounded-lg text-[#4B5E53] hover:bg-[#EFF5F1]"
         >
-          <X className="w-5 h-5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
 
-      <nav className="flex-1 p-3.5 space-y-1 overflow-y-auto">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => {
-                setActiveTab(item.id);
-                setMobileMenuOpen(false);
-              }}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition ${
-                active
-                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/25'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-              }`}
-            >
-              <Icon className={`w-4 h-4 ${active ? 'text-cyan-300' : ''}`} />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+      {/* Grouped Navigation */}
+      <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
+        {sections.map((section) => (
+          <div key={section.title}>
+            <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#7A8D82]">
+              {section.title}
+            </div>
+            <div className="space-y-0.5">
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+                      active
+                        ? 'bg-[#E8F5EC] text-[#14532D] font-semibold'
+                        : 'text-[#4B5E53] hover:bg-[#F3F8F5] hover:text-[#0F1F17]'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-[#15803D]' : 'text-[#6D8074]'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      <div className="p-4 border-t border-slate-800/80 space-y-3">
-        <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#0B1224] border border-slate-800">
-          <div className="w-9 h-9 rounded-full bg-indigo-600 flex items-center justify-center font-black text-xs text-white shrink-0">
+      {/* Account Footer */}
+      <div className="p-3.5 border-t border-[#E7EFEA] bg-[#FAFCFB]">
+        <div className="flex items-center gap-2.5 mb-3 px-1">
+          <div className="w-8 h-8 rounded-full bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] flex items-center justify-center text-xs font-bold shrink-0">
             {(user.name || 'OB').slice(0, 2).toUpperCase()}
           </div>
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-white truncate">{user.name}</div>
-            <div className="text-[10px] font-bold text-cyan-400 uppercase">{user.role}</div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-[#0F1F17] truncate">{user.name}</div>
+            <div className="text-[11px] text-[#64786C] truncate">{user.email}</div>
           </div>
         </div>
         <button
           onClick={handleLogout}
-          className="w-full py-2.5 rounded-xl border border-slate-800 text-slate-300 hover:bg-rose-500/15 hover:text-rose-300 hover:border-rose-500/30 text-xs font-bold flex items-center justify-center gap-2 transition"
+          className="w-full py-2 px-3 rounded-lg bg-white border border-[#DCE7E0] text-[#4B5E53] hover:text-[#0F1F17] hover:bg-[#EFF5F1] text-xs font-medium flex items-center justify-center gap-1.5 transition"
         >
           <LogOut className="w-3.5 h-3.5" /> Sign Out
         </button>
@@ -150,58 +196,55 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F4F7FB]">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
-        {renderSidebarContent()}
-      </aside>
+    <div className="min-h-screen flex bg-[#F6FAF7] text-[#0F1F17]">
+      <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen">{renderSidebar()}</aside>
 
-      {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/70 lg:hidden flex"
+          className="fixed inset-0 z-50 bg-[#0F1F17]/30 backdrop-blur-[1px] lg:hidden flex"
           onClick={() => setMobileMenuOpen(false)}
         >
-          <div className="w-64 h-full" onClick={(e) => e.stopPropagation()}>
-            {renderSidebarContent()}
+          <div className="w-60 h-full" onClick={(e) => e.stopPropagation()}>
+            {renderSidebar()}
           </div>
         </div>
       )}
 
-      {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white/90 backdrop-blur border-b border-slate-200/80 px-4 sm:px-7 flex items-center justify-between sticky top-0 z-30">
+        {/* Crisp Light Header */}
+        <header className="h-14 bg-white/95 backdrop-blur border-b border-[#DCE7E0] px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700"
+              className="lg:hidden p-1.5 rounded-lg border border-[#DCE7E0] text-[#4B5E53]"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4" />
             </button>
-            <div className="text-sm font-extrabold text-slate-900">
-              {navItems.find((i) => i.id === activeTab)?.label || 'Dashboard'}
+            <div className="flex items-center gap-2 text-xs text-[#64786C]">
+              <span className="hidden sm:inline">Orbit Operations</span>
+              <span className="hidden sm:inline text-[#C2D4C9]">/</span>
+              <span className="text-sm font-semibold text-[#0F1F17]">
+                {flatItems.find((i) => i.id === activeTab)?.label || 'Overview'}
+              </span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold ${
-                socketConnected
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : 'bg-slate-100 text-slate-500 border border-slate-200'
-              }`}
-            >
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F0FDF4] border border-[#BBF7D0] text-[11px] font-medium text-[#166534]">
               <span
-                className={`w-2 h-2 rounded-full ${
-                  socketConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                className={`w-1.5 h-1.5 rounded-full ${
+                  socketConnected ? 'bg-[#16A34A]' : 'bg-[#86EFAC]'
                 }`}
               />
-              {socketConnected ? 'Live Stream Active' : 'Polling Mode'}
+              {socketConnected ? 'Stream Connected' : 'Synced'}
+            </div>
+            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-[#EFF5F1] border border-[#DCE7E0] text-[10px] font-semibold uppercase tracking-wide text-[#4B5E53]">
+              {user.role}
             </span>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-7 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-8 max-w-[1380px] w-full mx-auto">
           {activeTab === 'overview' && (
             <OverviewView
               currentUser={user}
