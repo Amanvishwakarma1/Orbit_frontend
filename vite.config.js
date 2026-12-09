@@ -38,15 +38,13 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api/workflow': {
-        target: 'http://localhost:4000',
-        changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/api\/workflow/, '/api')
+        target: 'http://localhost:8000',
+        changeOrigin: true
       },
       '/workflow-socket.io': {
-        target: 'http://localhost:4000',
+        target: 'http://localhost:8000',
         ws: true,
-        changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/workflow-socket\.io/, '/socket.io')
+        changeOrigin: true
       },
       '/api': {
         target: 'http://localhost:8000',
@@ -84,15 +82,13 @@ export default defineConfig({
     allowedHosts: true,
     proxy: {
       '/api/workflow': {
-        target: 'http://localhost:4000',
-        changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/api\/workflow/, '/api')
+        target: 'http://localhost:8000',
+        changeOrigin: true
       },
       '/workflow-socket.io': {
-        target: 'http://localhost:4000',
+        target: 'http://localhost:8000',
         ws: true,
-        changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/workflow-socket\.io/, '/socket.io')
+        changeOrigin: true
       },
       '/api': {
         target: 'http://localhost:8000',

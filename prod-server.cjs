@@ -24,6 +24,7 @@ const { createProxyMiddleware } = loadDep('http-proxy-middleware');
 const app = express();
 const DIST_PATH = path.resolve(__dirname, 'dist');
 const TARGET_API = (process.env.BACKEND_URL || process.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/api\/?$/, '');
+const WORKFLOW_TARGET_API = (process.env.WORKFLOW_BACKEND_URL || TARGET_API).replace(/\/api\/?$/, '');
 
 // 1. zstd is served from the pre-built .zst files (scripts/precompress.cjs) and by the backend for API data.
 //    A live zstd wrapper used to sit here; it crashed with ERR_HTTP_HEADERS_SENT and was removed.
@@ -67,11 +68,10 @@ const apiProxy = createProxyMiddleware({
 });
 
 const workflowApiProxy = createProxyMiddleware({
-    target: 'http://127.0.0.1:4000',
+    target: WORKFLOW_TARGET_API,
     changeOrigin: true,
     ws: false,
     agent: keepAliveAgent,
-    pathRewrite: { '^/api/workflow': '/api', '^/workflow-socket\\.io': '/socket.io' },
     timeout: 120000,
     proxyTimeout: 120000,
     on: {
@@ -101,11 +101,10 @@ const apiWsProxy = createProxyMiddleware({
 });
 
 const workflowWsProxy = createProxyMiddleware({
-    target: 'http://127.0.0.1:4000',
+    target: WORKFLOW_TARGET_API,
     changeOrigin: true,
     ws: false,
     pathFilter: '/workflow-socket.io',
-    pathRewrite: { '^/workflow-socket\\.io': '/socket.io' },
     timeout: 0,
     proxyTimeout: 0,
     on: {
