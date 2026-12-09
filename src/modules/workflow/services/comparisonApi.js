@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient.js';
+import { apiClient, resolveWorkflowAssetUrl } from './apiClient.js';
 
 export const comparisonApi = {
   async listTaskComparisons(taskId, params = {}) {
@@ -20,6 +20,10 @@ export const comparisonApi = {
     const res = await apiClient.get(
       `/tasks/${taskId}/comparisons/${comparisonId}/artifacts/${artifactId}/download`
     );
-    return res.data.data;
+    const data = res.data.data;
+    if (data?.downloadUrl) {
+      data.downloadUrl = resolveWorkflowAssetUrl(data.downloadUrl);
+    }
+    return data;
   },
 };

@@ -1,8 +1,22 @@
 import axios from 'axios';
+import { getBackendOrigin } from '../../../core/utils/apiBase.js';
 
-const API_BASE_URL = import.meta.env.VITE_WORKFLOW_API_BASE_URL || '/api/workflow/v1';
+const backendOrigin = getBackendOrigin();
+const API_BASE_URL =
+  import.meta.env.VITE_WORKFLOW_API_BASE_URL ||
+  (backendOrigin ? `${backendOrigin}/api/workflow/v1` : '/api/workflow/v1');
+
+export const WORKFLOW_SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL || backendOrigin || undefined;
 
 let inMemoryAccessToken = null;
+let inMemoryCsrfToken = (() => {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('wm_csrf_mem') : null;
+  } catch {
+    return null;
+  }
+})();
 let inMemoryOrgId = localStorage.getItem('wm_active_org_id') || null;
 let onUnauthorizedCallback = null;
 let refreshPromise = null;
@@ -13,6 +27,35 @@ export function setAuthToken(token) {
 
 export function getAuthToken() {
   return inMemoryAccessToken;
+}
+
+export function setCsrfToken(token) {
+  inMemoryCsrfToken = token || null;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (token) {
+        sessionStorage.setItem('wm_csrf_mem', token);
+      } else {
+        sessionStorage.removeItem('wm_csrf_mem');
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getCsrfToken() {
+  return inMemoryCsrfToken || getCookieValue('wm_csrf');
+}
+
+export function resolveWorkflowAssetUrl(url) {
+  if (!url || typeof url !== 'string') return url;
+  const trimmed = url.trim();
+  if (!backendOrigin) return trimmed;
+  if (trimmed.startsWith('/api/workflow/')) {
+    return `${backendOrigin}${trimmed}`;
+  }
+  return trimmed;
 }
 
 export function setActiveOrganizationHeader(organizationId) {
@@ -67,7 +110,7 @@ apiClient.interceptors.request.use((config) => {
   if (inMemoryOrgId) {
     config.headers['X-Organization-Id'] = inMemoryOrgId;
   }
-  const csrfToken = getCookieValue('wm_csrf');
+  const csrfToken = getCsrfToken();
   if (csrfToken) {
     config.headers['X-CSRF-Token'] = csrfToken;
   }
@@ -94,8 +137,22 @@ apiClient.interceptors.response.use(
           refreshPromise = apiClient
             .post('/auth/refresh')
             .then((res) => {
-              const nextToken = res.data?.data?.accessToken;
+              const payload = res.data?.data;
+              if (payload?.csrfToken) setCsrfToken(payload.csrfToken);
+              const nextToken = payload?.accessToken;
               if (!nextToken) throw new Error('Refresh returned no access token');
+              setAuthToken(nextToken);
+              return nextToken;
+            })
+            .catch(async (refreshErr) => {
+              const hydroToken =
+                typeof localStorage !== 'undefined' ? localStorage.getItem('adminToken') : null;
+              if (!hydroToken) throw refreshErr;
+              const ssoRes = await apiClient.post('/auth/hydro-sso', { token: hydroToken });
+              const payload = ssoRes.data?.data;
+              if (payload?.csrfToken) setCsrfToken(payload.csrfToken);
+              const nextToken = payload?.accessToken;
+              if (!nextToken) throw refreshErr;
               setAuthToken(nextToken);
               return nextToken;
             })

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   apiClient,
-  getCookieValue,
+  getCsrfToken,
   registerUnauthorizedHandler,
   setActiveOrganizationHeader,
   setAuthToken,
+  setCsrfToken,
 } from '../services/apiClient.js';
 import { authApi } from '../services/authApi.js';
 import { AuthContext } from './authContext.js';
@@ -21,6 +22,7 @@ export function AuthProvider({ children }) {
 
   const applySessionPayload = useCallback((payload) => {
     setAuthToken(payload.accessToken);
+    if (payload.csrfToken) setCsrfToken(payload.csrfToken);
     setUser(payload.user || null);
     setActiveOrganization(payload.activeOrganization || null);
     setOrganizations(payload.organizations || []);
@@ -29,6 +31,7 @@ export function AuthProvider({ children }) {
 
   const clearSessionState = useCallback(() => {
     setAuthToken(null);
+    setCsrfToken(null);
     setActiveOrganizationHeader(null);
     setUser(null);
     setActiveOrganization(null);
@@ -70,7 +73,7 @@ export function AuthProvider({ children }) {
         }
       }
 
-      const hasCsrfCookie = Boolean(getCookieValue('wm_csrf'));
+      const hasCsrfCookie = Boolean(getCsrfToken());
       if (!hasCsrfCookie) {
         if (!cancelled) setIsInitializing(false);
         return;
@@ -126,6 +129,7 @@ export function AuthProvider({ children }) {
     async (organizationId) => {
       const data = await authApi.switchOrganization(organizationId);
       setAuthToken(data.accessToken);
+      if (data.csrfToken) setCsrfToken(data.csrfToken);
       setActiveOrganization(data.activeOrganization);
       setOrganizations(data.organizations || []);
       setActiveOrganizationHeader(data.activeOrganization?.organizationId || null);

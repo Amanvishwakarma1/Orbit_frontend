@@ -1,3 +1,5 @@
+import { resolveWorkflowAssetUrl } from '../services/apiClient.js';
+
 /**
  * Format raw byte count into human-readable units.
  */
@@ -242,10 +244,11 @@ export function normalizeSummaryFileForPreview(latestFile) {
  */
 export function toInlinePreviewUrl(url) {
   if (!url) return null;
-  if (url.includes('/local-storage/download') && !url.includes('inline=1')) {
-    return `${url}${url.includes('?') ? '&' : '?'}inline=1`;
+  const resolved = resolveWorkflowAssetUrl(url);
+  if (resolved.includes('/local-storage/download') && !resolved.includes('inline=1')) {
+    return `${resolved}${resolved.includes('?') ? '&' : '?'}inline=1`;
   }
-  return url;
+  return resolved;
 }
 
 /**
@@ -253,10 +256,11 @@ export function toInlinePreviewUrl(url) {
  */
 export function triggerFileDownload(url, filename = '') {
   if (!url || typeof document === 'undefined') return;
+  const resolved = resolveWorkflowAssetUrl(url);
   const link = document.createElement('a');
-  link.href = url;
+  link.href = resolved;
   if (filename) link.download = filename;
-  if (!url.startsWith('/')) {
+  if (!resolved.startsWith('/')) {
     link.target = '_blank';
   }
   link.rel = 'noopener noreferrer';

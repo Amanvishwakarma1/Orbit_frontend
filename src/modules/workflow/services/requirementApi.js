@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient.js';
+import { apiClient, resolveWorkflowAssetUrl } from './apiClient.js';
 import { computeFileSha256Hex } from '../utils/sha256.js';
 
 export { computeFileSha256Hex };
@@ -46,7 +46,7 @@ export const requirementApi = {
     );
     const { uploadUrl, storageKey } = initRes.data.data;
 
-    const putRes = await fetch(uploadUrl, {
+    const putRes = await fetch(resolveWorkflowAssetUrl(uploadUrl), {
       method: 'PUT',
       headers: { 'Content-Type': mimeType },
       body: file,
@@ -70,7 +70,11 @@ export const requirementApi = {
     const res = await apiClient.get(
       `/requirements/${requirementId}/attachments/${attachmentId}/download`
     );
-    return res.data.data;
+    const data = res.data.data;
+    if (data?.downloadUrl) {
+      data.downloadUrl = resolveWorkflowAssetUrl(data.downloadUrl);
+    }
+    return data;
   },
   async markSeen(taskId) {
     const res = await apiClient.post('/requirements/mark-seen', { taskId });

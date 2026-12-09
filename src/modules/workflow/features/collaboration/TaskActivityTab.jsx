@@ -8,7 +8,7 @@ import { Card } from '../../components/common/Card.jsx';
 import { EmptyState } from '../../components/common/EmptyState.jsx';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner.jsx';
 import { useOrganization } from '../../hooks/useOrganization.js';
-import { extractApiError, getAuthToken } from '../../services/apiClient.js';
+import { extractApiError, getAuthToken, WORKFLOW_SOCKET_URL } from '../../services/apiClient.js';
 import { collaborationApi } from '../../services/collaborationApi.js';
 
 export function TaskActivityTab({ taskId }) {
@@ -26,7 +26,7 @@ export function TaskActivityTab({ taskId }) {
     const token = getAuthToken();
     if (!orgId || !taskId || !token) return undefined;
 
-    const socketUrl = import.meta.env.VITE_SOCKET_URL || undefined;
+    const socketUrl = WORKFLOW_SOCKET_URL;
     const socket = createSocketClient(socketUrl, {
       path: '/workflow-socket.io',
       auth: { token, organizationId: orgId },

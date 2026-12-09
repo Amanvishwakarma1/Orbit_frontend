@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient.js';
+import { apiClient, resolveWorkflowAssetUrl } from './apiClient.js';
 import { computeFileSha256Hex } from './requirementApi.js';
 
 export const fileApi = {
@@ -43,7 +43,7 @@ export const fileApi = {
     });
     const { uploadUrl, storageKey } = initRes.data.data;
 
-    const putRes = await fetch(uploadUrl, {
+    const putRes = await fetch(resolveWorkflowAssetUrl(uploadUrl), {
       method: 'PUT',
       headers: { 'Content-Type': mimeType },
       body: file,
@@ -125,6 +125,10 @@ export const fileApi = {
     const res = await apiClient.get(
       `/tasks/${taskId}/files/${fileId}/versions/${versionId}/download`
     );
-    return res.data.data;
+    const data = res.data.data;
+    if (data?.downloadUrl) {
+      data.downloadUrl = resolveWorkflowAssetUrl(data.downloadUrl);
+    }
+    return data;
   },
 };

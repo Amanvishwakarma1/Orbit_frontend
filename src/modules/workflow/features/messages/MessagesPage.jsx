@@ -19,7 +19,7 @@ import { FilePreviewModal } from '../../components/common/FilePreviewModal.jsx';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner.jsx';
 import { useAuth } from '../../hooks/useAuth.js';
 import { useOrganization } from '../../hooks/useOrganization.js';
-import { extractApiError, getAuthToken } from '../../services/apiClient.js';
+import { extractApiError, getAuthToken, WORKFLOW_SOCKET_URL } from '../../services/apiClient.js';
 import { messageApi } from '../../services/messageApi.js';
 import {
   normalizeClipboardImages,
@@ -196,7 +196,7 @@ export function MessagesPage() {
     const token = getAuthToken();
     if (!user?.id || !orgId || !token) return undefined;
 
-    const socketUrl = import.meta.env.VITE_SOCKET_URL || undefined;
+    const socketUrl = WORKFLOW_SOCKET_URL;
     const socket = createSocketClient(socketUrl, {
       path: '/workflow-socket.io',
       auth: { token, organizationId: orgId },

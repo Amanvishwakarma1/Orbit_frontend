@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient.js';
+import { apiClient, resolveWorkflowAssetUrl } from './apiClient.js';
 import { computeFileSha256Hex } from './requirementApi.js';
 
 export const messageApi = {
@@ -40,7 +40,7 @@ export const messageApi = {
     });
     const { storageKey, uploadUrl } = initRes.data.data;
 
-    const putRes = await fetch(uploadUrl, {
+    const putRes = await fetch(resolveWorkflowAssetUrl(uploadUrl), {
       method: 'PUT',
       headers: { 'Content-Type': mimeType },
       body: file,
@@ -59,7 +59,11 @@ export const messageApi = {
 
   async getAttachmentDownloadUrl(messageId) {
     const res = await apiClient.get(`/messages/${messageId}/attachment/download`);
-    return res.data.data;
+    const data = res.data.data;
+    if (data?.downloadUrl) {
+      data.downloadUrl = resolveWorkflowAssetUrl(data.downloadUrl);
+    }
+    return data;
   },
 
   async translateMessage({ text, targetLanguage, sourceLanguage = 'auto' }) {

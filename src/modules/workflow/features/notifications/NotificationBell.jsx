@@ -6,7 +6,7 @@ import { io as createSocketClient } from 'socket.io-client';
 import { Button } from '../../components/common/Button.jsx';
 import { useAuth } from '../../hooks/useAuth.js';
 import { useOrganization } from '../../hooks/useOrganization.js';
-import { getAuthToken } from '../../services/apiClient.js';
+import { getAuthToken, WORKFLOW_SOCKET_URL } from '../../services/apiClient.js';
 import { collaborationApi } from '../../services/collaborationApi.js';
 import { formatDateTime } from '../../utils/fileHelpers.js';
 
@@ -36,7 +36,7 @@ export function NotificationBell({ variant = 'topbar', expanded = true }) {
     const token = getAuthToken();
     if (!user?.id || !orgId || !token) return undefined;
 
-    const socketUrl = import.meta.env.VITE_SOCKET_URL || undefined;
+    const socketUrl = WORKFLOW_SOCKET_URL;
     const socket = createSocketClient(socketUrl, {
       path: '/workflow-socket.io',
       auth: { token, organizationId: orgId },

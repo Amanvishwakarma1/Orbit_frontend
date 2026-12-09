@@ -25,7 +25,7 @@ import { REQUIREMENT_STATUS_BADGES } from '../../constants/tasks.js';
 import { useOrganization } from '../../hooks/useOrganization.js';
 import { useMessageTranslation } from '../../hooks/useMessageTranslation.js';
 import { shouldHandleMessageBubbleClick } from '../../utils/translationLanguages.js';
-import { extractApiError, getAuthToken } from '../../services/apiClient.js';
+import { extractApiError, getAuthToken, WORKFLOW_SOCKET_URL } from '../../services/apiClient.js';
 import { collaborationApi } from '../../services/collaborationApi.js';
 import { employeeApi } from '../../services/employeeApi.js';
 import { fileApi } from '../../services/fileApi.js';
@@ -633,7 +633,7 @@ export function TaskChatTimeline({
     const token = getAuthToken();
     if (!orgId || !task?.id || !token) return undefined;
 
-    const socketUrl = import.meta.env.VITE_SOCKET_URL || undefined;
+    const socketUrl = WORKFLOW_SOCKET_URL;
     const socket = createSocketClient(socketUrl, {
       path: '/workflow-socket.io',
       auth: { token, organizationId: orgId },
