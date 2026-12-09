@@ -1,0 +1,2037 @@
+import LoadingSpinner from '../LoadingSpinner';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
+import { api } from '../../services/api';
+import { getFullUrl } from '../../utils/helpers';
+import HolidayCalendarModal from './HolidayCalendarModal';
+
+export default function DashboardView({ employees: propEmployees = [], totalEmployees, onViewChange }) {
+    const adminUser = (() => {
+        try {
+            return JSON.parse(localStorage.getItem('adminUser'));
+        } catch {
+            return null;
+        }
+    })();
+    const isTrackingManager = ['TRACKING_MANAGER', 'FIELD_INVOICE_MANAGER'].includes(String(adminUser?.role || 'ADMIN').toUpperCase());
+
+    // Instant SWR Cache for Stat Cards (Frame 0 render, survives page reload)
+    const cachedSummary = (() => {
+        try {
+            if (typeof sessionStorage !== 'undefined') {
+                const raw = sessionStorage.getItem('swr:GET:/dashboard/summary');
+                if (raw) return JSON.parse(raw).data;
+            }
+        } catch {}
+        return null;
+    })();
+
+    const computeActiveCount = (list) => {
+        if (!Array.isArray(list) || list.length === 0) return 0;
+        return list.filter(e => String(e?.status || 'ACTIVE').toUpperCase() === 'ACTIVE' && !e?.isSystemAccount && !e?.is_system_account).length;
+    };
+
+    const [todayCount, setTodayCount] = useState(() => cachedSummary?.todayAttendanceCount ?? 0);
+    const [pendingLeavesCount, setPendingLeavesCount] = useState(() => cachedSummary?.pendingLeavesCount ?? 0);
+    const [pendingExpensesCount, setPendingExpensesCount] = useState(() => cachedSummary?.pendingExpensesCount ?? 0);
+    const [regularizationCount, setRegularizationCount] = useState(() => cachedSummary?.regularizationCount ?? 0);
+    const [workforceCount, setWorkforceCount] = useState(() => {
+        if (cachedSummary?.activeEmployeesCount != null && Number(cachedSummary.activeEmployeesCount) > 0) {
+            return Number(cachedSummary.activeEmployeesCount);
+        }
+        if (totalEmployees && totalEmployees > 0) return totalEmployees;
+        const fromProps = computeActiveCount(propEmployees);
+        return fromProps > 0 ? fromProps : 0;
+    });
+
+    useEffect(() => {
+        if (totalEmployees && totalEmployees > 0) {
+            setWorkforceCount(totalEmployees);
+        } else if (propEmployees && propEmployees.length > 0) {
+            const count = computeActiveCount(propEmployees);
+            if (count > 0) setWorkforceCount(count);
+        }
+        if (propEmployees && propEmployees.length > 0) {
+            setAllActiveEmployees(
+                propEmployees.filter(e => String(e?.status || 'ACTIVE').toUpperCase() === 'ACTIVE' && !e?.isSystemAccount && !e?.is_system_account)
+            );
+        }
+    }, [totalEmployees, propEmployees]);
+
+    const [pendingLeaves, setPendingLeaves] = useState([]);
+    const [pendingExpenses, setPendingExpenses] = useState([]);
+    const [todayAttendance, setTodayAttendance] = useState([]);
+    const isFetchingRef = useRef(false);
+    const isFetchingDetailedRef = useRef(false);
+    const lastFetchTimeRef = useRef(0);
+    
+    // Dynamic feeds state
+    const [announcements, setAnnouncements] = useState([]);
+    const [birthdays, setBirthdays] = useState([]);
+    const [holidays, setHolidays] = useState([]);
+    const [activeTab, setActiveTab] = useState('ALL'); // 'ALL' | 'ANNOUNCEMENTS' | 'BIRTHDAYS' | 'HOLIDAYS'
+    const [loadingHighlights, setLoadingHighlights] = useState(true);
+
+    // Full-day date filter for notifications & announcements
+    const getTodayDateStr = () => {
+        const d = new Date();
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    };
+
+    const getYesterdayDateStr = () => {
+        const d = new Date();
+        d.setDate(d.getDate() - 1);
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    };
+
+    const [notifDate, setNotifDate] = useState(getTodayDateStr);
+
+    // Modal state for creating dynamic announcements
+    const [showModal, setShowModal] = useState(false);
+    const [title, setTitle] = useState('');
+    const [body, setBody] = useState('');
+    const [category, setCategory] = useState('ANNOUNCEMENT');
+    const [submitting, setSubmitting] = useState(false);
+
+    // Present Employees Modal state
+    const [showPresentModal, setShowPresentModal] = useState(false);
+    const [presentSearchTerm, setPresentSearchTerm] = useState('');
+
+    // Absent Employees Modal state
+    const [allActiveEmployees, setAllActiveEmployees] = useState(() =>
+        Array.isArray(propEmployees)
+            ? propEmployees.filter(e => String(e?.status || 'ACTIVE').toUpperCase() === 'ACTIVE' && !e?.isSystemAccount && !e?.is_system_account)
+            : []
+    );
+    const [showAbsentModal, setShowAbsentModal] = useState(false);
+    const [absentSearchTerm, setAbsentSearchTerm] = useState('');
+
+    // Holiday Calendar Modal state
+    const [showHolidayModal, setShowHolidayModal] = useState(false);
+
+    // Fullscreen Image Lightbox Preview State
+    const [previewImage, setPreviewImage] = useState(null); // { url, title, subtitle }
+
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') setPreviewImage(null);
+        };
+        if (previewImage) {
+            window.addEventListener('keydown', handleKeyDown);
+        }
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [previewImage]);
+
+    const formatRelativeTime = (dateStr) => {
+        if (!dateStr) return 'Just Now';
+        const d = new Date(dateStr);
+        if (isNaN(d.getTime())) return 'Just Now';
+        const timeStr = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+        const diffMs = new Date() - d;
+        const diffMins = Math.floor(diffMs / 60000);
+        if (diffMins < 2) return `Just Now (${timeStr})`;
+        if (diffMins < 60) return `${diffMins} mins ago (${timeStr})`;
+        const diffHours = Math.floor(diffMins / 60);
+        if (diffHours < 24 && d.toDateString() === new Date().toDateString()) return `${diffHours} hrs ago (${timeStr})`;
+        return `${timeStr} • ${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`;
+    };
+
+    const [wishingEmpId, setWishingEmpId] = useState(null);
+
+    const handleWishBirthday = async (item) => {
+        const rawId = item.id ? String(item.id).replace('bday-', '') : null;
+        setWishingEmpId(item.id || item.name);
+        try {
+            // 1. Send direct FCM Push Notification to employee's mobile app
+            if (rawId) {
+                await api.sendDirectNotification(
+                    rawId,
+                    `🎂 Happy Birthday, ${item.name}! 🎉`,
+                    `Warmest birthday wishes from Management & Team Hydro! Wishing you a joyous day and a fantastic year ahead! 🥳🎈`,
+                    { type: 'BIRTHDAY_WISH', sender: 'ADMIN' }
+                ).catch(err => console.warn('Direct push notice error:', err));
+            }
+
+            // 2. Broadcast celebration notification to organization Chat & Highlights feed
+            await api.createAnnouncement(
+                `🎂 Birthday Celebration for ${item.name}! 🎉`,
+                `Let's all wish ${item.name} a very Happy Birthday! 🥳🎈 Wishing you great success and happiness!`,
+                'BIRTHDAY_WISH'
+            ).catch(err => console.warn('Public announcement error:', err));
+
+            // Refresh highlights feed to show new celebration post
+            fetchAnnouncements();
+
+            // Modern enterprise UI Toast feedback
+            const toast = document.createElement('div');
+            toast.style.position = 'fixed';
+            toast.style.bottom = '24px';
+            toast.style.right = '24px';
+            toast.style.background = '#2563EB';
+            toast.style.color = '#ffffff';
+            toast.style.padding = '12px 18px';
+            toast.style.borderRadius = '8px';
+            toast.style.fontSize = '13.5px';
+            toast.style.fontWeight = '600';
+            toast.style.boxShadow = '0 8px 24px rgba(37, 99, 235, 0.28)';
+            toast.style.zIndex = '99999';
+            toast.style.display = 'flex';
+            toast.style.alignItems = 'center';
+            toast.style.gap = '10px';
+            toast.innerHTML = `<i class="fa-solid fa-paper-plane" style="font-size: 16px;"></i> App Push Notification & Chat wish delivered to ${item.name}! 🎉`;
+            document.body.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.4s ease';
+                setTimeout(() => toast.remove(), 400);
+            }, 3500);
+
+        } catch (error) {
+            console.error('Error sending birthday wish:', error);
+        } finally {
+            setWishingEmpId(null);
+        }
+    };
+
+    const getAuthoritativeISTDate = (d = new Date()) => {
+        try {
+            return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(d));
+        } catch {
+            return new Date().toISOString().split('T')[0];
+        }
+    };
+
+    const normalizeToIsoDate = (dStr) => {
+        if (!dStr) return '';
+        const clean = String(dStr).split('T')[0].split(' ')[0].trim();
+        if (clean.includes('-')) {
+            const parts = clean.split('-');
+            if (parts[0].length === 4) return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+            if (parts[2].length === 4) return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+        } else if (clean.includes('/')) {
+            const parts = clean.split('/');
+            if (parts[2].length === 4) return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+            if (parts[0].length === 4) return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+        }
+        return clean;
+    };
+
+    const fetchSummaryCounts = async (force = false) => {
+        try {
+            const summary = await api.getDashboardSummary(force);
+            if (summary) {
+                if (summary.todayAttendanceCount !== undefined) setTodayCount(Number(summary.todayAttendanceCount));
+                if (summary.pendingLeavesCount !== undefined) setPendingLeavesCount(Number(summary.pendingLeavesCount));
+                if (summary.pendingExpensesCount !== undefined) setPendingExpensesCount(Number(summary.pendingExpensesCount));
+                if (summary.activeEmployeesCount !== undefined) setWorkforceCount(Number(summary.activeEmployeesCount));
+                if (summary.regularizationCount !== undefined) setRegularizationCount(Number(summary.regularizationCount));
+            }
+        } catch (err) {
+            console.warn('Dashboard summary fetch failed:', err);
+        }
+    };
+
+    const fetchApprovals = async () => {
+        try {
+            const [leavesRes, expensesRes] = await Promise.allSettled([
+                api.getLeaves(),
+                api.getExpenses()
+            ]);
+            const leaves = leavesRes.status === 'fulfilled' ? leavesRes.value : [];
+            const expenses = expensesRes.status === 'fulfilled' ? expensesRes.value : [];
+            const pendingL = Array.isArray(leaves) ? leaves.filter(l => l && l.status === 'pending') : [];
+            const pendingE = Array.isArray(expenses) ? expenses.filter(e => e && e.status === 'pending') : [];
+            setPendingLeaves(pendingL);
+            setPendingExpenses(pendingE);
+            setPendingLeavesCount(pendingL.length);
+            setPendingExpensesCount(pendingE.length);
+        } catch (err) {
+            console.warn('Approvals fetch error:', err);
+        }
+    };
+
+    const fetchDetailedAttendance = async () => {
+        if (isFetchingDetailedRef.current) return;
+        isFetchingDetailedRef.current = true;
+        try {
+            const today = getAuthoritativeISTDate();
+            const empsPromise = (propEmployees && propEmployees.length > 0)
+                ? Promise.resolve(propEmployees)
+                : (api.getEmployees ? api.getEmployees({ limit: 1000 }) : Promise.resolve([]));
+
+            const results = await Promise.allSettled([
+                api.getAttendance ? api.getAttendance({ date: today }) : Promise.resolve([]),
+                empsPromise,
+                api.getLatestAllFootprints ? api.getLatestAllFootprints() : Promise.resolve([])
+            ]);
+
+            const attendanceRes = results[0].status === 'fulfilled' ? results[0].value : [];
+            const empsRes = results[1].status === 'fulfilled' ? results[1].value : [];
+            const footprintsRes = results[2].status === 'fulfilled' ? results[2].value : [];
+
+            const attendance = Array.isArray(attendanceRes) ? attendanceRes : (attendanceRes && attendanceRes.data ? attendanceRes.data : []);
+            const emps = Array.isArray(empsRes) ? empsRes : (empsRes && empsRes.data ? empsRes.data : []);
+            const footprints = Array.isArray(footprintsRes) ? footprintsRes : (footprintsRes && footprintsRes.data ? footprintsRes.data : []);
+
+            if (emps && emps.length > 0) {
+                const activeList = emps.filter(e => String(e?.status || 'ACTIVE').toUpperCase() === 'ACTIVE' && !e?.isSystemAccount && !e?.is_system_account);
+                setAllActiveEmployees(activeList);
+                setWorkforceCount(activeList.length);
+                computeBirthdays(emps);
+            }
+
+            const todaysRecords = attendance.filter(a => {
+                if (!a) return false;
+                const normDate = normalizeToIsoDate(a.date);
+                if (normDate) return normDate === today;
+                if (a.date) return getAuthoritativeISTDate(a.date) === today;
+                if (a.createdAt) return normalizeToIsoDate(a.createdAt) === today || getAuthoritativeISTDate(a.createdAt) === today;
+                return false;
+            });
+
+            const uniqueAttendance = [];
+            const seenUsers = new Set();
+
+            const findEmpByAnyCode = (searchId, empList) => {
+                if (!searchId || !empList) return null;
+                const target = String(searchId).trim().toLowerCase();
+                return empList.find(e => {
+                    if (!e) return false;
+                    const eId = String(e.id || '').trim().toLowerCase();
+                    const eCode = String(e.empCode || e.emp_code || e.employeeId || e.empId || '').trim().toLowerCase();
+                    const eName = String(e.name || '').trim().toLowerCase();
+                    if (eId === target || eCode === target || eName === target) return true;
+
+                    // Check legacy codes or aliases from customFields
+                    try {
+                        const rawCf = e.customFields || e.custom_fields || {};
+                        const cf = typeof rawCf === 'string' ? JSON.parse(rawCf) : rawCf;
+                        const leg = [...(cf.legacyCodes || []), ...(cf.aliases || []), cf.legacyId, cf.oldCode].filter(Boolean);
+                        if (leg.some(l => String(l).trim().toLowerCase() === target)) return true;
+                    } catch (err) {}
+                    return false;
+                });
+            };
+
+            todaysRecords.forEach(record => {
+                const rId = String(record.userId || '').trim().toLowerCase();
+                const rName = String(record.userName || '').trim().toLowerCase();
+                const rCode = String(record.empCode || record.employeeId || '').trim().toLowerCase();
+
+                const matchedEmp = record.employee || findEmpByAnyCode(rId, emps) || findEmpByAnyCode(rCode, emps) || findEmpByAnyCode(rName, emps);
+
+                const canonicalKey = matchedEmp?.id || matchedEmp?.empCode || record.empCode || record.userId || record.userName;
+                const canonicalLower = String(canonicalKey).trim().toLowerCase();
+
+                if (canonicalLower && !seenUsers.has(canonicalLower)) {
+                    seenUsers.add(canonicalLower);
+                    if (rId) seenUsers.add(rId);
+                    if (rName) seenUsers.add(rName);
+                    if (rCode) seenUsers.add(rCode);
+
+                    if (matchedEmp) {
+                        if (matchedEmp.id) seenUsers.add(String(matchedEmp.id).trim().toLowerCase());
+                        if (matchedEmp.empCode) seenUsers.add(String(matchedEmp.empCode).trim().toLowerCase());
+                        if (matchedEmp.emp_code) seenUsers.add(String(matchedEmp.emp_code).trim().toLowerCase());
+                        if (matchedEmp.name) seenUsers.add(String(matchedEmp.name).trim().toLowerCase());
+                        try {
+                            const rawCf = matchedEmp.customFields || matchedEmp.custom_fields || {};
+                            const cf = typeof rawCf === 'string' ? JSON.parse(rawCf) : rawCf;
+                            const leg = [...(cf.legacyCodes || []), ...(cf.aliases || []), cf.legacyId, cf.oldCode].filter(Boolean);
+                            leg.forEach(l => seenUsers.add(String(l).trim().toLowerCase()));
+                        } catch (err) {}
+                    }
+
+                    uniqueAttendance.push({
+                        ...record,
+                        matchedEmp: matchedEmp || record.employee
+                    });
+                }
+            });
+
+            // Fallback: Also include any actively transmitting employees from footprints today
+            footprints.forEach(f => {
+                if (!f) return;
+                const fId = String(f.userId || '').trim().toLowerCase();
+                const fName = String(f.userName || '').trim().toLowerCase();
+                const fCode = String(f.empCode || '').trim().toLowerCase();
+                const fRaw = String(f.rawUserId || '').trim().toLowerCase();
+
+                const isAlreadyIncluded = (fId && seenUsers.has(fId)) || 
+                                          (fName && seenUsers.has(fName)) || 
+                                          (fCode && seenUsers.has(fCode)) ||
+                                          (fRaw && seenUsers.has(fRaw));
+                if (!isAlreadyIncluded) {
+                    const matchedEmp = f.employee || findEmpByAnyCode(fId, emps) || findEmpByAnyCode(fCode, emps) || findEmpByAnyCode(fRaw, emps) || findEmpByAnyCode(fName, emps);
+
+                    const canonicalKey = matchedEmp?.id || matchedEmp?.empCode || f.empCode || f.userId || f.userName;
+                    const canonicalLower = String(canonicalKey).trim().toLowerCase();
+
+                    if (canonicalLower && !seenUsers.has(canonicalLower)) {
+                        seenUsers.add(canonicalLower);
+                        if (fId) seenUsers.add(fId);
+                        if (fName) seenUsers.add(fName);
+                        if (fCode) seenUsers.add(fCode);
+                        if (fRaw) seenUsers.add(fRaw);
+
+                        if (matchedEmp) {
+                            if (matchedEmp.id) seenUsers.add(String(matchedEmp.id).trim().toLowerCase());
+                            if (matchedEmp.empCode) seenUsers.add(String(matchedEmp.empCode).trim().toLowerCase());
+                            if (matchedEmp.emp_code) seenUsers.add(String(matchedEmp.emp_code).trim().toLowerCase());
+                            if (matchedEmp.name) seenUsers.add(String(matchedEmp.name).trim().toLowerCase());
+                            try {
+                                const rawCf = matchedEmp.customFields || matchedEmp.custom_fields || {};
+                                const cf = typeof rawCf === 'string' ? JSON.parse(rawCf) : rawCf;
+                                const leg = [...(cf.legacyCodes || []), ...(cf.aliases || []), cf.legacyId, cf.oldCode].filter(Boolean);
+                                leg.forEach(l => seenUsers.add(String(l).trim().toLowerCase()));
+                            } catch (err) {}
+                        }
+
+                        uniqueAttendance.push({
+                            id: f.id,
+                            userId: matchedEmp?.empCode || matchedEmp?.id || f.empCode || f.userId,
+                            userName: matchedEmp?.name || f.userName,
+                            empCode: matchedEmp?.empCode || matchedEmp?.emp_code || f.empCode || f.userId,
+                            date: f.date || today,
+                            checkIn: f.checkIn || (f.timestamp ? new Date(Number(f.timestamp)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Active Today'),
+                            checkOut: null,
+                            workMode: (f.workMode || matchedEmp?.workMode || matchedEmp?.primaryWorkMode || matchedEmp?.designation || 'OFFICE').toUpperCase(),
+                            matchedEmp: matchedEmp || f.employee,
+                            employee: matchedEmp || f.employee,
+                            address: f.address
+                        });
+                    }
+                }
+            });
+
+            // Directors and Managing Directors are always marked present regardless of clock-in
+            const activeStaffList = emps.filter(e => String(e?.status || 'ACTIVE').toUpperCase() === 'ACTIVE' && !e?.isSystemAccount && !e?.is_system_account);
+            activeStaffList.forEach(emp => {
+                const jt = String(emp.jobTitle || emp.job_title || '').trim().toLowerCase();
+                const desig = String(emp.designation || '').trim().toLowerCase();
+                const isLeadership = jt === 'director' || jt === 'managing director' || desig === 'director' || desig === 'managing director';
+                if (!isLeadership) return;
+
+                const empKeys = [emp.id, emp.empCode, emp.emp_code, emp.employeeId, emp.name];
+                try {
+                    const rawCf = emp.customFields || emp.custom_fields || {};
+                    const cf = typeof rawCf === 'string' ? JSON.parse(rawCf) : rawCf;
+                    empKeys.push(...(cf.legacyCodes || []), ...(cf.aliases || []), cf.legacyId, cf.oldCode);
+                } catch {}
+
+                const alreadyPresent = empKeys.some(k => k !== undefined && k !== null && String(k).trim() !== '' && seenUsers.has(String(k).trim().toLowerCase()));
+                if (!alreadyPresent) {
+                    empKeys.forEach(k => {
+                        if (k !== undefined && k !== null && String(k).trim() !== '') {
+                            seenUsers.add(String(k).trim().toLowerCase());
+                        }
+                    });
+                    uniqueAttendance.push({
+                        id: `auto-present-${emp.id || emp.empCode || emp.name}`,
+                        userId: emp.empCode || emp.emp_code || emp.id,
+                        userName: emp.name,
+                        empCode: emp.empCode || emp.emp_code || emp.id,
+                        date: today,
+                        checkIn: 'Always Present',
+                        checkOut: null,
+                        workMode: (emp.workMode || emp.primaryWorkMode || emp.designation || 'OFFICE').toUpperCase(),
+                        matchedEmp: emp,
+                        employee: emp,
+                        isAutoPresentLeadership: true
+                    });
+                }
+            });
+
+            setTodayAttendance(uniqueAttendance);
+            if (uniqueAttendance.length > 0) {
+                setTodayCount(uniqueAttendance.length);
+            }
+        } catch (fetchErr) {
+            console.error('Detailed attendance fetch error:', fetchErr);
+        } finally {
+            isFetchingDetailedRef.current = false;
+        }
+    };
+
+    const fetchDashboardData = async () => {
+        if (isFetchingRef.current) return;
+        isFetchingRef.current = true;
+        lastFetchTimeRef.current = Date.now();
+        try {
+            await Promise.allSettled([
+                fetchSummaryCounts(),
+                fetchApprovals()
+            ]);
+            // Non-blocking idle fetch for detailed modal data
+            if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+                window.requestIdleCallback(() => fetchDetailedAttendance(), { timeout: 4000 });
+            } else {
+                setTimeout(() => fetchDetailedAttendance(), 400);
+            }
+        } finally {
+            isFetchingRef.current = false;
+        }
+    };
+
+    const computeBirthdays = (empList) => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const bdays = [];
+
+        const parseDobString = (dobVal) => {
+            if (!dobVal) return null;
+            const str = String(dobVal).trim();
+            if (str.includes('-')) {
+                const parts = str.split('T')[0].split('-');
+                if (parts.length === 3) {
+                    const year = parseInt(parts[0], 10);
+                    const month = parseInt(parts[1], 10) - 1;
+                    const day = parseInt(parts[2], 10);
+                    if (!isNaN(year) && !isNaN(month) && !isNaN(day)) {
+                        return { month, day };
+                    }
+                }
+            }
+            const d = new Date(dobVal);
+            if (!isNaN(d.getTime())) {
+                return { month: d.getMonth(), day: d.getDate() };
+            }
+            return null;
+        };
+
+        empList.forEach((emp) => {
+            const rawDob = emp.dob || emp.dateOfBirth || emp.birthDate;
+            const parsed = parseDobString(rawDob);
+            if (!parsed) return; // Skip if employee has no valid DOB
+
+            const { month, day } = parsed;
+
+            // Calculate next upcoming birthday date for current/next calendar year
+            let targetBday = new Date(today.getFullYear(), month, day);
+            targetBday.setHours(0, 0, 0, 0);
+
+            // If birthday has already passed in current year, roll over to next year
+            if (targetBday.getTime() < today.getTime()) {
+                targetBday = new Date(today.getFullYear() + 1, month, day);
+                targetBday.setHours(0, 0, 0, 0);
+            }
+
+            const diffTime = targetBday.getTime() - today.getTime();
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+            let timeLabel = `In ${diffDays} days`;
+            if (diffDays === 0) timeLabel = 'Today 🎉';
+            else if (diffDays === 1) timeLabel = 'Tomorrow 🎈';
+
+            const desigText = (emp.jobTitle && emp.jobTitle !== 'OFFICE' && emp.jobTitle !== 'FIELD') 
+                ? emp.jobTitle 
+                : (emp.department || (emp.designation && emp.designation !== 'OFFICE' && emp.designation !== 'FIELD' ? emp.designation : 'Team Member'));
+
+            bdays.push({
+                id: `bday-${emp.id}`,
+                feedType: 'BIRTHDAY',
+                name: emp.name,
+                designation: desigText,
+                dateStr: targetBday.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+                diffDays,
+                timeLabel,
+                avatar: emp.profilePhotoUrl || emp.avatar || null
+            });
+        });
+
+        bdays.sort((a, b) => a.diffDays - b.diffDays);
+        setBirthdays(bdays);
+    };
+
+    useEffect(() => {
+        if (propEmployees && propEmployees.length > 0) {
+            computeBirthdays(propEmployees);
+        }
+    }, [propEmployees]);
+
+    const loadHolidays = (overrideHolidays = null) => {
+        let calendarHolidays = [];
+        if (overrideHolidays && Array.isArray(overrideHolidays)) {
+            calendarHolidays = overrideHolidays;
+        } else {
+            try {
+                const saved = localStorage.getItem('hrms_location_holiday_calendars');
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        calendarHolidays = parsed[0].holidays || [];
+                    }
+                }
+            } catch {}
+        }
+
+        if (!calendarHolidays || calendarHolidays.length === 0) {
+            setHolidays([]);
+            return;
+        }
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const currentYear = today.getFullYear();
+
+        const processed = calendarHolidays.map(item => {
+            let hDate = new Date(item.date);
+            if (isNaN(hDate.getTime())) {
+                hDate = new Date(currentYear, item.month !== undefined ? item.month : 0, item.day || 1);
+            }
+            hDate.setHours(0, 0, 0, 0);
+
+            // If holiday has passed in current year, roll over to next year automatically
+            if (hDate.getTime() < today.getTime()) {
+                if (item.date && String(item.date).includes('-')) {
+                    const parts = item.date.split('-');
+                    if (parts.length >= 3) {
+                        hDate = new Date(currentYear + 1, parseInt(parts[1]) - 1, parseInt(parts[2]));
+                        hDate.setHours(0, 0, 0, 0);
+                    }
+                } else if (item.month !== undefined && item.day !== undefined) {
+                    hDate = new Date(currentYear + 1, item.month, item.day);
+                    hDate.setHours(0, 0, 0, 0);
+                }
+            }
+
+            const diffTime = hDate.getTime() - today.getTime();
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+            let countdown = 'Upcoming';
+            if (diffDays === 0) countdown = 'Today 🎉';
+            else if (diffDays === 1) countdown = 'Tomorrow 🎈';
+            else if (diffDays > 1) countdown = `In ${diffDays} days`;
+
+            const dateStr = !isNaN(hDate.getTime()) 
+                ? hDate.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+                : (item.date || 'TBD');
+
+            return {
+                ...item,
+                feedType: 'HOLIDAY',
+                dateStr,
+                diffDays,
+                countdown
+            };
+        }).sort((a, b) => a.diffDays - b.diffDays);
+
+        setHolidays(processed);
+    };
+
+    const fetchAnnouncements = async (overrideDate) => {
+        setLoadingHighlights(true);
+        const dateToQuery = overrideDate !== undefined ? overrideDate : notifDate;
+        try {
+            const params = { limit: 500, scope: 'core-hrms' };
+            if (dateToQuery) {
+                params.date = dateToQuery;
+            }
+            const res = await api.getNotificationHistory(params);
+            let history = [];
+            if (res && res.data && Array.isArray(res.data)) {
+                history = res.data;
+            } else if (Array.isArray(res)) {
+                history = res;
+            }
+
+            // Exclude operational FCM alerts, chat push, geofence, and activity messages from Core HRMS highlights
+            const nonOperationsHistory = history.filter(item => {
+                let payloadType = '';
+                if (item.payload) {
+                    if (typeof item.payload === 'string') {
+                        try {
+                            const parsed = JSON.parse(item.payload);
+                            payloadType = (parsed.type || '').toUpperCase();
+                        } catch {}
+                    } else if (typeof item.payload === 'object') {
+                        payloadType = (item.payload.type || '').toUpperCase();
+                    }
+                }
+                const itemType = String(item.type || '').toUpperCase();
+                const cat = (payloadType || item.target || itemType || '').toUpperCase();
+                if (itemType === 'DAY_ACTIVITY') return false;
+                if (['CHAT', 'CHAT_MESSAGE', 'CLOCK_IN_REMINDER', 'CLOCK_OUT_REMINDER'].includes(cat)) return false;
+                if (cat.startsWith('OUTSIDE_GEOFENCE') || cat.startsWith('ACTIVITY_') || cat.startsWith('EXPENSE_') || cat.startsWith('GEOFENCE_')) return false;
+                return true;
+            });
+
+            const formatted = nonOperationsHistory.map(item => {
+                let payloadObj = {};
+                if (item.payload) {
+                    if (typeof item.payload === 'string') {
+                        try {
+                            payloadObj = JSON.parse(item.payload);
+                        } catch {}
+                    } else if (typeof item.payload === 'object') {
+                        payloadObj = item.payload;
+                    }
+                }
+                const payloadType = (payloadObj.type || '').toUpperCase();
+                const cat = payloadType || item.target || 'ANNOUNCEMENT';
+
+                // Recipient resolution
+                let recipientLabel = item.recipientName || '';
+                if (!recipientLabel && item.recipient?.name) {
+                    recipientLabel = `${item.recipient.name} (${item.recipient.empCode || item.recipient.id || ''})`;
+                }
+                if (!recipientLabel && payloadObj.employeeName) {
+                    recipientLabel = `${payloadObj.employeeName} (${payloadObj.empCode || payloadObj.employeeId || ''})`;
+                }
+                if (!recipientLabel && item.targetId) {
+                    const matchedEmp = (propEmployees || []).find(e => e.id === item.targetId || e.empCode === item.targetId);
+                    if (matchedEmp) {
+                        recipientLabel = `${matchedEmp.name} (${matchedEmp.empCode || matchedEmp.id})`;
+                    } else if (item.target === 'ALL') {
+                        recipientLabel = 'All Employees';
+                    } else {
+                        recipientLabel = String(item.targetId);
+                    }
+                }
+
+                // Breach location context
+                let breachText = '';
+                const nearestGf = item.breachDetails?.nearestGeofence || payloadObj.nearestGeofence;
+                const distM = item.breachDetails?.distanceMeters || payloadObj.distanceMeters;
+                if (nearestGf) {
+                    const distKm = distM ? ` (~${(distM / 1000).toFixed(1)} km outside)` : '';
+                    breachText = `${nearestGf}${distKm}`;
+                }
+
+                return {
+                    id: item.id,
+                    type: 'ANNOUNCEMENT',
+                    category: cat.toUpperCase(),
+                    title: item.title || 'System Notification',
+                    body: item.body || item.message || '',
+                    time: formatRelativeTime(item.createdAt),
+                    createdAt: new Date(item.createdAt).getTime(),
+                    recipient: recipientLabel,
+                    breach: breachText,
+                    target: item.target
+                };
+            });
+
+            setAnnouncements(formatted.sort((a, b) => b.createdAt - a.createdAt));
+        } catch (err) {
+            console.error('Failed to fetch announcements:', err);
+            setAnnouncements([]);
+        } finally {
+            setLoadingHighlights(false);
+        }
+    };
+
+    useEffect(() => {
+        fetchDashboardData();
+        fetchAnnouncements(notifDate);
+        loadHolidays();
+
+        // Controlled background auto-refresh every 60 seconds only if tab is visible and not busy
+        const intervalId = setInterval(() => {
+            if (document.visibilityState === 'visible' && !isFetchingRef.current) {
+                fetchDashboardData();
+            }
+        }, 60000);
+
+        // Smart refresh when admin tab gains focus or visibility (throttled to at least 5s since last fetch)
+        const handleFocus = () => {
+            if (document.visibilityState === 'visible' && !isFetchingRef.current && (Date.now() - lastFetchTimeRef.current > 5000)) {
+                fetchDashboardData();
+            }
+        };
+
+        const handleAttendanceUpdated = () => {
+            fetchSummaryCounts(true);
+        };
+
+        window.addEventListener('focus', handleFocus);
+        document.addEventListener('visibilitychange', handleFocus);
+        window.addEventListener('attendance-updated', handleAttendanceUpdated);
+
+        return () => {
+            clearInterval(intervalId);
+            window.removeEventListener('focus', handleFocus);
+            document.removeEventListener('visibilitychange', handleFocus);
+            window.removeEventListener('attendance-updated', handleAttendanceUpdated);
+        };
+    }, []);
+
+    // Re-fetch notifications whenever selected date changes
+    useEffect(() => {
+        fetchAnnouncements(notifDate);
+    }, [notifDate]);
+
+    const handleCreateAnnouncement = async (e) => {
+        e.preventDefault();
+        if (!title.trim() || !body.trim()) {
+            alert('Please enter title and announcement body.');
+            return;
+        }
+
+        setSubmitting(true);
+        try {
+            await api.createAnnouncement(title.trim(), body.trim(), category);
+            setTitle('');
+            setBody('');
+            setShowModal(false);
+            await fetchAnnouncements();
+        } catch (err) {
+            console.error('Failed to post announcement:', err);
+            alert('Failed to broadcast announcement. ' + (err.message || ''));
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const getBadgeStyle = (cat) => {
+        const catUpper = (cat || '').toUpperCase();
+        // Semantic Organization Highlights mapping with subtle, restrained tints & consistent weights
+        if (catUpper.includes('OVERDUE') || catUpper.includes('URGENT')) {
+            return { color: '#DC2626', bg: 'rgba(220, 38, 38, 0.06)', border: 'rgba(220, 38, 38, 0.22)', pillBg: 'rgba(220, 38, 38, 0.12)', icon: '🚨' };
+        }
+        if (catUpper.includes('IMPORTANT') || catUpper.includes('OUTSIDE_GEOFENCE') || catUpper.includes('GEOFENCE') || catUpper.includes('EXTENDED') || catUpper.includes('WARN') || catUpper.includes('ALERT')) {
+            return { color: '#D97706', bg: 'rgba(217, 119, 6, 0.06)', border: 'rgba(217, 119, 6, 0.22)', pillBg: 'rgba(217, 119, 6, 0.12)', icon: '⚠️' };
+        }
+        if (catUpper.includes('HOLIDAY')) {
+            return { color: '#0D9488', bg: 'rgba(13, 148, 136, 0.06)', border: 'rgba(13, 148, 136, 0.22)', pillBg: 'rgba(13, 148, 136, 0.12)', icon: '🌴' };
+        }
+        if (catUpper.includes('FCM') || catUpper.includes('SYSTEM')) {
+            return { color: '#0284C7', bg: 'rgba(2, 132, 199, 0.06)', border: 'rgba(2, 132, 199, 0.22)', pillBg: 'rgba(2, 132, 199, 0.12)', icon: '💠' };
+        }
+        return { color: '#2563EB', bg: 'rgba(37, 99, 235, 0.06)', border: 'rgba(37, 99, 235, 0.22)', pillBg: 'rgba(37, 99, 235, 0.12)', icon: '📢' };
+    };
+
+    // Filter dynamic combined feeds
+    const getFilteredFeed = () => {
+        if (activeTab === 'ANNOUNCEMENTS') return announcements;
+        if (activeTab === 'BIRTHDAYS') return birthdays;
+        if (activeTab === 'HOLIDAYS') return holidays;
+        
+        // ALL TAB: Interleave announcements, birthdays, and holidays
+        const combined = [
+            ...announcements.map(a => ({ ...a, feedType: 'ANNOUNCEMENT' })),
+            ...birthdays.map(b => ({ ...b, feedType: 'BIRTHDAY' })),
+            ...holidays.map(h => ({ ...h, feedType: 'HOLIDAY' }))
+        ];
+        return combined;
+    };
+
+    const currentFeedItems = getFilteredFeed();
+
+    const absentEmployees = useMemo(() => {
+        if (!allActiveEmployees || allActiveEmployees.length === 0) return [];
+        const presentKeys = new Set();
+        const addKey = (val) => {
+            if (val !== undefined && val !== null && String(val).trim() !== '') {
+                presentKeys.add(String(val).trim().toLowerCase());
+            }
+        };
+        todayAttendance.forEach(item => {
+            addKey(item.userId);
+            addKey(item.empCode);
+            addKey(item.userName);
+            const emp = item.matchedEmp || item.employee;
+            if (emp) {
+                addKey(emp.id);
+                addKey(emp.empCode);
+                addKey(emp.emp_code);
+                addKey(emp.employeeId);
+                addKey(emp.name);
+                try {
+                    const rawCf = emp.customFields || emp.custom_fields || {};
+                    const cf = typeof rawCf === 'string' ? JSON.parse(rawCf) : rawCf;
+                    [...(cf.legacyCodes || []), ...(cf.aliases || []), cf.legacyId, cf.oldCode].forEach(addKey);
+                } catch {}
+            }
+        });
+
+        return allActiveEmployees.filter(emp => {
+            const keys = [emp.id, emp.empCode, emp.emp_code, emp.employeeId, emp.name];
+            try {
+                const rawCf = emp.customFields || emp.custom_fields || {};
+                const cf = typeof rawCf === 'string' ? JSON.parse(rawCf) : rawCf;
+                keys.push(...(cf.legacyCodes || []), ...(cf.aliases || []), cf.legacyId, cf.oldCode);
+            } catch {}
+            return !keys.some(k => k !== undefined && k !== null && String(k).trim() !== '' && presentKeys.has(String(k).trim().toLowerCase()));
+        });
+    }, [allActiveEmployees, todayAttendance]);
+
+    const effectiveTotal = workforceCount > 0 ? workforceCount : (totalEmployees || 0);
+    const absentCount = (allActiveEmployees.length > 0 && (todayAttendance.length > 0 || todayCount === 0))
+        ? absentEmployees.length
+        : Math.max(0, effectiveTotal - todayCount);
+
+    const statCards = [
+        {
+            key: 'workforce',
+            label: 'Total Workforce',
+            value: workforceCount > 0 ? workforceCount : ((totalEmployees && totalEmployees > 0) ? totalEmployees : '--'),
+            subtitle: 'Active staff directory',
+            icon: 'fa-users',
+            accent: '#2563EB',
+            iconBg: 'rgba(37, 99, 235, 0.12)',
+            iconBorder: 'rgba(37, 99, 235, 0.24)',
+            onClick: () => onViewChange('employees-view')
+        },
+        {
+            key: 'present',
+            label: 'Present Today',
+            value: todayCount,
+            subtitle: `${(workforceCount || totalEmployees) > 0 ? Math.round((todayCount / (workforceCount || totalEmployees)) * 100) : 0}% attendance rate`,
+            icon: 'fa-clock',
+            accent: '#16A34A',
+            iconBg: 'rgba(22, 163, 74, 0.12)',
+            iconBorder: 'rgba(22, 163, 74, 0.24)',
+            title: 'Click to view all employees present today',
+            onClick: () => {
+                setShowPresentModal(true);
+                if (todayAttendance.length === 0) fetchDetailedAttendance();
+            }
+        },
+        {
+            key: 'absent',
+            label: 'Absent Today',
+            value: absentCount,
+            subtitle: effectiveTotal > 0 ? (absentCount === 0 ? 'All staff present' : `${Math.round((absentCount / effectiveTotal) * 100)}% absent rate`) : 'Not clocked in',
+            icon: 'fa-user-xmark',
+            accent: '#DC2626',
+            iconBg: 'rgba(220, 38, 38, 0.12)',
+            iconBorder: 'rgba(220, 38, 38, 0.24)',
+            title: 'Click to view all employees absent today',
+            onClick: () => {
+                setShowAbsentModal(true);
+                if (allActiveEmployees.length === 0 || (todayAttendance.length === 0 && todayCount > 0)) {
+                    fetchDetailedAttendance();
+                }
+            }
+        },
+        {
+            key: 'leaves',
+            label: 'Pending Leaves',
+            value: pendingLeavesCount,
+            subtitle: pendingLeavesCount > 0 ? 'Awaiting approval' : 'All caught up',
+            icon: 'fa-file-signature',
+            accent: '#D97706',
+            iconBg: 'rgba(217, 119, 6, 0.12)',
+            iconBorder: 'rgba(217, 119, 6, 0.24)',
+            onClick: () => onViewChange('leaves-view')
+        },
+        {
+            key: 'holidays',
+            label: 'Holidays',
+            value: holidays.length,
+            subtitle: 'Scheduled this year',
+            icon: 'fa-calendar-days',
+            accent: '#7C3AED',
+            iconBg: 'rgba(124, 58, 237, 0.12)',
+            iconBorder: 'rgba(124, 58, 237, 0.24)',
+            title: 'Click to view & manage Location Holiday Calendars',
+            onClick: () => setShowHolidayModal(true)
+        },
+        {
+            key: 'regularization',
+            label: 'Regularization',
+            value: regularizationCount,
+            subtitle: regularizationCount > 0 ? 'Shifts need review' : 'All shifts 1.0',
+            icon: 'fa-sliders',
+            accent: '#0284C7',
+            iconBg: 'rgba(2, 132, 199, 0.12)',
+            iconBorder: 'rgba(2, 132, 199, 0.24)',
+            title: 'Click to view & edit non-1.0 registered attendance records',
+            onClick: () => onViewChange('regularization-view')
+        }
+    ];
+
+    return (
+        <div id="dashboard-view" className="view active" style={{ display: 'flex', flexDirection: 'column', gap: '18px', paddingTop: '14px', animation: 'fadeIn 0.5s ease-out' }}>
+            
+            {/* Stats Section */}
+            <div>
+            {/* Stats Overview Grid */}
+            <div className="stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '14px' }}>
+                {statCards.map((card) => (
+                    <div
+                        key={card.key}
+                        className="stat-card glass"
+                        onClick={card.onClick}
+                        title={card.title}
+                        style={{
+                            cursor: 'pointer',
+                            position: 'relative',
+                            overflow: 'hidden',
+                            padding: '16px 18px 14px 18px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            gap: '10px',
+                            borderRadius: '14px',
+                            border: '1px solid var(--border-glass)',
+                            background: 'var(--bg-glass)',
+                            boxShadow: 'var(--shadow-sm), var(--glass-highlight)',
+                            transition: 'transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease'
+                        }}
+                    >
+                        <div style={{
+                            position: 'absolute',
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: '3px',
+                            background: card.accent,
+                            opacity: 0.75
+                        }} />
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.06em', margin: 0, lineHeight: 1.2 }}>
+                                {card.label}
+                            </p>
+                            <div
+                                className="stat-icon"
+                                style={{
+                                    background: card.iconBg,
+                                    border: `1px solid ${card.iconBorder}`,
+                                    color: card.accent,
+                                    width: '34px',
+                                    height: '34px',
+                                    borderRadius: '10px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontSize: '14px',
+                                    flexShrink: 0
+                                }}
+                            >
+                                <i className={`fa-solid ${card.icon}`}></i>
+                            </div>
+                        </div>
+                        <div className="stat-details" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
+                            <h3 style={{ fontSize: '26px', fontWeight: '800', color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.5px', lineHeight: 1.05, fontVariantNumeric: 'tabular-nums' }}>
+                                {card.value}
+                            </h3>
+                            <span style={{ fontSize: '11.5px', fontWeight: '500', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                {card.subtitle}
+                            </span>
+                        </div>
+                    </div>
+                ))}
+            </div>
+            </div>
+
+            {/* Quick Actions & Activity Layout */}
+            <div className="dashboard-split-container" style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                
+                {/* Organization Highlights & Feeds (Announcements, Birthdays, Holidays) */}
+                <div className="glass dashboard-highlights-card" style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: '14px', background: 'var(--bg-glass)', border: '1px solid var(--border-glass)', borderRadius: '14px', boxShadow: 'var(--shadow-md)' }}>
+                    <div className="highlights-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                        <h3 style={{ fontSize: '18px', fontWeight: '700', margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <i className="fa-solid fa-bullhorn" style={{ color: 'var(--accent-primary, #2563EB)' }}></i> Organization Highlights
+                        </h3>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', maxWidth: '100%' }}>
+                            <div
+                                style={{
+                                    display: 'inline-flex',
+                                    gap: '4px',
+                                    padding: '4px',
+                                    borderRadius: '9999px',
+                                    background: 'var(--glass-btn-bg)',
+                                    border: '1px solid var(--border-subtle)',
+                                    boxShadow: 'var(--glass-highlight)',
+                                    overflowX: 'auto',
+                                    maxWidth: '100%'
+                                }}
+                            >
+                                {[
+                                    { key: 'ALL', label: '🌟 All Highlights' },
+                                    { key: 'ANNOUNCEMENTS', label: `📢 Announcements (${announcements.length})` },
+                                    { key: 'BIRTHDAYS', label: `🎂 Birthdays (${birthdays.length})` },
+                                    { key: 'HOLIDAYS', label: `🌴 Holidays (${holidays.length})` }
+                                ].map((tab) => {
+                                    const isActive = activeTab === tab.key;
+                                    return (
+                                        <button
+                                            key={tab.key}
+                                            type="button"
+                                            className={isActive ? 'glass-btn-primary' : ''}
+                                            onClick={() => setActiveTab(tab.key)}
+                                            style={{
+                                                padding: '6px 14px',
+                                                borderRadius: '9999px',
+                                                fontSize: '12px',
+                                                fontWeight: '600',
+                                                cursor: 'pointer',
+                                                border: isActive ? undefined : '1px solid transparent',
+                                                background: isActive ? undefined : 'transparent',
+                                                color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                                                outline: 'none',
+                                                whiteSpace: 'nowrap'
+                                            }}
+                                        >
+                                            {tab.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {!isTrackingManager && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowModal(true)}
+                                    className="glass-btn glass-btn-primary highlights-action-btn"
+                                    style={{
+                                        padding: '8px 16px',
+                                        borderRadius: '10px',
+                                        fontSize: '13px',
+                                        fontWeight: '600',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '6px',
+                                        whiteSpace: 'nowrap'
+                                    }}
+                                >
+                                    <i className="fa-solid fa-plus"></i> Post Announcement
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Feed Cards Scroll Area */}
+                    <div className="highlights-feed-scroll custom-scrollbar" style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: 'calc(100vh - 275px)', overflowY: 'auto', paddingRight: '4px' }}>
+                        {loadingHighlights ? (
+                            <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
+                                <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '20px', marginBottom: '8px' }}></i>
+                                <p style={{ margin: 0, fontSize: '13px' }}>Loading highlights & announcements...</p>
+                            </div>
+                        ) : currentFeedItems.length === 0 ? (
+                            <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
+                                <div style={{ fontSize: '32px', marginBottom: '8px' }}>✨</div>
+                                <p style={{ margin: 0, fontSize: '13px', fontWeight: '600' }}>No items found in this section.</p>
+                            </div>
+                        ) : (
+                            currentFeedItems.map((item, idx) => {
+                                const feedType = item.feedType || (item.type && item.type.includes('Holiday') ? 'HOLIDAY' : item.category ? 'ANNOUNCEMENT' : 'BIRTHDAY');
+
+                                // -------------------------------------------------------------
+                                // 1. BIRTHDAY FEED CARD (Violet: 0.06 bg, 0.22 border, 0.12 tint)
+                                // -------------------------------------------------------------
+                                if (feedType === 'BIRTHDAY') {
+                                    return (
+                                        <div key={`bday-${item.id}-${idx}`} style={{
+                                            padding: '14px 16px',
+                                            borderRadius: '12px',
+                                            background: 'rgba(124, 58, 237, 0.06)',
+                                            border: '1px solid rgba(124, 58, 237, 0.22)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            gap: '14px'
+                                        }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                                <div style={{
+                                                    width: '40px',
+                                                    height: '40px',
+                                                    borderRadius: '50%',
+                                                    background: 'rgba(124, 58, 237, 0.12)',
+                                                    border: '1px solid rgba(124, 58, 237, 0.24)',
+                                                    color: '#7C3AED',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    fontWeight: '700',
+                                                    fontSize: '16px'
+                                                }}>
+                                                    {item.avatar && getFullUrl(item.avatar) ? (
+                                                        <img 
+                                                            src={getFullUrl(item.avatar)} 
+                                                            alt={item.name}
+                                                            onClick={() => setPreviewImage({ url: getFullUrl(item.avatar), title: item.name, subtitle: item.designation })}
+                                                            title="Click to view full photo in same tab"
+                                                            style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover', cursor: 'pointer' }} 
+                                                            onError={(e) => {
+                                                                e.currentTarget.onerror = null;
+                                                                e.currentTarget.style.display = 'none';
+                                                                if (e.currentTarget.nextSibling) {
+                                                                    e.currentTarget.nextSibling.style.display = 'inline';
+                                                                }
+                                                            }}
+                                                        />
+                                                    ) : null}
+                                                    <span style={{ display: (item.avatar && getFullUrl(item.avatar)) ? 'none' : 'inline' }}>
+                                                        {item.name ? item.name.charAt(0).toUpperCase() : '🎂'}
+                                                    </span>
+                                                </div>
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                        <span style={{ fontSize: '11px', fontWeight: '700', color: '#7C3AED', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                                            🎂 Upcoming Birthday
+                                                        </span>
+                                                        <span style={{ background: 'rgba(124, 58, 237, 0.12)', color: '#7C3AED', border: '1px solid rgba(124, 58, 237, 0.24)', padding: '2px 8px', borderRadius: '9999px', fontSize: '10px', fontWeight: '700' }}>
+                                                            {item.timeLabel}
+                                                        </span>
+                                                    </div>
+                                                    <h4 style={{ margin: 0, fontSize: '14px', fontWeight: '700', color: 'var(--text-primary)' }}>{item.name}</h4>
+                                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{item.designation} • {item.dateStr}</span>
+                                                </div>
+                                            </div>
+
+                                            <button
+                                                onClick={() => handleWishBirthday(item)}
+                                                disabled={wishingEmpId === (item.id || item.name)}
+                                                style={{
+                                                    padding: '7px 14px',
+                                                    borderRadius: '8px',
+                                                    background: 'rgba(124, 58, 237, 0.12)',
+                                                    color: '#7C3AED',
+                                                    border: '1px solid rgba(124, 58, 237, 0.26)',
+                                                    fontSize: '12px',
+                                                    fontWeight: '600',
+                                                    cursor: wishingEmpId === (item.id || item.name) ? 'not-allowed' : 'pointer',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: '6px',
+                                                    whiteSpace: 'nowrap',
+                                                    transition: 'all 0.2s ease',
+                                                    opacity: wishingEmpId === (item.id || item.name) ? 0.7 : 1
+                                                }}
+                                            >
+                                                {wishingEmpId === (item.id || item.name) ? (
+                                                    <><i className="fa-solid fa-spinner fa-spin"></i> Sending...</>
+                                                ) : (
+                                                    <>Wish 🎉</>
+                                                )}
+                                            </button>
+                                        </div>
+                                    );
+                                }
+
+                                // -------------------------------------------------------------
+                                // 2. HOLIDAY / FESTIVAL FEED CARD (Teal: 0.06 bg, 0.22 border, 0.12 tint)
+                                // -------------------------------------------------------------
+                                if (feedType === 'HOLIDAY') {
+                                    return (
+                                        <div key={`hol-${item.id}-${idx}`} style={{
+                                            padding: '14px 16px',
+                                            borderRadius: '12px',
+                                            background: 'rgba(13, 148, 136, 0.06)',
+                                            border: '1px solid rgba(13, 148, 136, 0.22)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            gap: '14px'
+                                        }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                                <div style={{
+                                                    width: '40px',
+                                                    height: '40px',
+                                                    borderRadius: '8px',
+                                                    background: 'rgba(13, 148, 136, 0.12)',
+                                                    border: '1px solid rgba(13, 148, 136, 0.24)',
+                                                    color: '#0D9488',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    fontSize: '18px'
+                                                }}>
+                                                    🏖️
+                                                </div>
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                        <span style={{ fontSize: '11px', fontWeight: '700', color: '#0D9488', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                                            {item.type || 'HOLIDAY'}
+                                                        </span>
+                                                    </div>
+                                                    <h4 style={{ margin: 0, fontSize: '14px', fontWeight: '700', color: 'var(--text-primary)' }}>{item.title}</h4>
+                                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Date: <b>{item.dateStr}</b></span>
+                                                </div>
+                                            </div>
+
+                                            <span style={{
+                                                padding: '4px 12px',
+                                                borderRadius: '9999px',
+                                                background: 'rgba(13, 148, 136, 0.12)',
+                                                border: '1px solid rgba(13, 148, 136, 0.24)',
+                                                color: '#0D9488',
+                                                fontSize: '11px',
+                                                fontWeight: '700',
+                                                whiteSpace: 'nowrap'
+                                            }}>
+                                                {item.countdown}
+                                            </span>
+                                        </div>
+                                    );
+                                }
+
+                                // -------------------------------------------------------------
+                                // 3. ADMIN ANNOUNCEMENT FEED CARD
+                                // -------------------------------------------------------------
+                                const styleInfo = getBadgeStyle(item.category);
+                                const isGeofenceAlert = item.category === 'OUTSIDE_GEOFENCE' || (item.title && item.title.includes('Geofence'));
+                                return (
+                                    <div key={`ann-${item.id}-${idx}`} style={{
+                                        padding: '14px 16px',
+                                        borderRadius: '12px',
+                                        background: styleInfo.bg,
+                                        border: `1px solid ${styleInfo.border}`,
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '8px'
+                                    }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                <span style={{ fontSize: '11px', fontWeight: '700', color: styleInfo.color, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                                    {styleInfo.icon} {item.category}
+                                                </span>
+                                                {item.recipient && (
+                                                    <span style={{ 
+                                                        fontSize: '11px', 
+                                                        fontWeight: '700', 
+                                                        background: styleInfo.pillBg, 
+                                                        color: styleInfo.color, 
+                                                        padding: '2px 8px', 
+                                                        borderRadius: '9999px', 
+                                                        border: `1px solid ${styleInfo.border}`,
+                                                        display: 'inline-flex',
+                                                        alignItems: 'center',
+                                                        gap: '4px'
+                                                    }}>
+                                                        <i className="fa-solid fa-user" style={{ fontSize: '9px' }}></i> {item.recipient}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>{item.time}</span>
+                                        </div>
+                                        {item.breach && (
+                                            <div style={{ fontSize: '11px', color: styleInfo.color, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                <i className="fa-solid fa-location-dot"></i> Breached Boundary: <b>{item.breach}</b>
+                                            </div>
+                                        )}
+                                        <h4 style={{ margin: 0, fontSize: '14px', fontWeight: '700', color: 'var(--text-primary)' }}>
+                                            {item.title}
+                                            {isGeofenceAlert && item.recipient ? ` — ${item.recipient}` : ''}
+                                        </h4>
+                                        <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', lineHeight: '1.5' }}>{item.body}</p>
+                                    </div>
+                                );
+                            })
+                        )}
+                    </div>
+                </div>
+
+            </div>
+
+            {/* Post Announcement Modal Overlay */}
+            {showModal && (
+                <div style={{
+                    position: 'fixed',
+                    top: 0,
+                    left: 0,
+                    width: '100vw',
+                    height: '100vh',
+                    background: 'rgba(0, 0, 0, 0.65)',
+                    backdropFilter: 'blur(5px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    zIndex: 99999
+                }}>
+                    <div style={{
+                        background: 'var(--panel-bg, #ffffff)',
+                        border: '1px solid var(--border-glass)',
+                        borderRadius: '12px',
+                        padding: '24px',
+                        width: '450px',
+                        maxWidth: '90%',
+                        boxShadow: 'var(--shadow-lg)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '20px'
+                    }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <h3 style={{ margin: 0, fontSize: '18px', fontWeight: '700', color: 'var(--text-primary)' }}>
+                                <i className="fa-solid fa-paper-plane" style={{ color: 'var(--primary-color)', marginRight: '8px' }}></i>
+                                Post New Announcement
+                            </h3>
+                            <button onClick={() => setShowModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '18px', cursor: 'pointer' }}>
+                                &times;
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleCreateAnnouncement} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                <label style={{ fontSize: '13px', fontWeight: '700', color: 'var(--text-secondary)' }}>Category Tag</label>
+                                <select
+                                    value={category}
+                                    onChange={(e) => setCategory(e.target.value)}
+                                    style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-glass)', background: 'var(--bg-dark)', color: 'var(--text-primary)', fontWeight: '600' }}
+                                >
+                                    <option value="ANNOUNCEMENT">📢 General Announcement</option>
+                                    <option value="FCM SYSTEM">🟢 FCM System Alert</option>
+                                    <option value="HOLIDAY ALERT">🏖️ Holiday & Event Notice</option>
+                                    <option value="URGENT">🚨 Urgent Notice</option>
+                                </select>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                <label style={{ fontSize: '13px', fontWeight: '700', color: 'var(--text-secondary)' }}>Announcement Title</label>
+                                <input
+                                    type="text"
+                                    placeholder="Enter announcement headline..."
+                                    value={title}
+                                    onChange={(e) => setTitle(e.target.value)}
+                                    required
+                                    style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-glass)', background: 'var(--bg-dark)', color: 'var(--text-primary)', fontWeight: '600' }}
+                                />
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                <label style={{ fontSize: '13px', fontWeight: '700', color: 'var(--text-secondary)' }}>Message Body</label>
+                                <textarea
+                                    rows={4}
+                                    placeholder="Enter full announcement message..."
+                                    value={body}
+                                    onChange={(e) => setBody(e.target.value)}
+                                    required
+                                    style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-glass)', background: 'var(--bg-dark)', color: 'var(--text-primary)', fontWeight: '500', resize: 'vertical' }}
+                                />
+                            </div>
+
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '10px' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowModal(false)}
+                                    style={{ padding: '10px 20px', borderRadius: '8px', background: 'transparent', border: '1px solid var(--border-glass)', color: 'var(--text-secondary)', fontWeight: '600', cursor: 'pointer' }}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={submitting}
+                                    style={{ padding: '10px 24px', borderRadius: '8px', background: 'var(--primary-color)', color: 'white', border: 'none', fontWeight: '700', cursor: 'pointer' }}
+                                >
+                                    {submitting ? 'Publishing...' : 'Publish & Broadcast'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+            {/* Modal for Today's Present Employees */}
+            {showPresentModal && (
+                <div 
+                    style={{
+                        position: 'fixed',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        background: 'rgba(17, 24, 39, 0.65)',
+                        backdropFilter: 'blur(6px)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 10000,
+                        padding: '20px',
+                        animation: 'fadeIn 0.2s ease-out'
+                    }}
+                    onClick={() => setShowPresentModal(false)}
+                >
+                    <div 
+                        style={{
+                            background: 'var(--bg-glass)',
+                            borderRadius: '12px',
+                            maxWidth: '680px',
+                            width: '100%',
+                            maxHeight: '85vh',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            boxShadow: 'var(--shadow-lg)',
+                            border: '1px solid var(--border-glass)',
+                            overflow: 'hidden'
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        {/* Modal Header */}
+                        <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border-glass)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--table-header)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                <div style={{ width: '40px', height: '40px', borderRadius: '8px', background: 'rgba(22, 163, 74, 0.10)', border: '1px solid rgba(22, 163, 74, 0.22)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#16A34A', fontSize: '18px' }}>
+                                    <i className="fa-solid fa-user-check"></i>
+                                </div>
+                                <div>
+                                    <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.2px' }}>
+                                        Present Employees Today
+                                    </h3>
+                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                        {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })} • <b style={{ color: '#16A34A' }}>{todayAttendance.length || todayCount} Staff Present</b>
+                                    </span>
+                                </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <button 
+                                    onClick={() => fetchDetailedAttendance()}
+                                    title="Refresh attendance records"
+                                    style={{ 
+                                        height: '32px', 
+                                        padding: '0 12px', 
+                                        borderRadius: '8px', 
+                                        background: 'rgba(37, 99, 235, 0.10)', 
+                                        border: '1px solid rgba(37, 99, 235, 0.24)', 
+                                        color: 'var(--accent-primary, #2563EB)', 
+                                        display: 'flex', 
+                                        alignItems: 'center', 
+                                        gap: '6px', 
+                                        cursor: 'pointer', 
+                                        fontSize: '12.5px', 
+                                        fontWeight: 600 
+                                    }}
+                                >
+                                    <i className="fa-solid fa-arrows-rotate"></i> Sync
+                                </button>
+                                <button 
+                                    onClick={() => setShowPresentModal(false)}
+                                    style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--bg-glass)', border: '1px solid var(--border-glass)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '14px' }}
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Search Filter Bar */}
+                        <div style={{ padding: '14px 24px', borderBottom: '1px solid var(--border-glass)', background: 'var(--bg-glass)' }}>
+                            <div style={{ position: 'relative' }}>
+                                <i className="fa-solid fa-magnifying-glass" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', fontSize: '14px' }}></i>
+                                <input 
+                                    type="text"
+                                    placeholder="Search present employee by name or designation..."
+                                    value={presentSearchTerm}
+                                    onChange={(e) => setPresentSearchTerm(e.target.value)}
+                                    style={{ width: '100%', padding: '10px 14px 10px 38px', borderRadius: '8px', border: '1px solid var(--border-glass)', background: 'var(--bg-dark)', fontSize: '13.5px', color: 'var(--text-primary)', outline: 'none' }}
+                                />
+                            </div>
+                        </div>
+
+                        {/* Present Employees List */}
+                        <div style={{ padding: '20px 24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                            {(() => {
+                                if (todayAttendance.length === 0 && todayCount > 0) {
+                                    return (
+                                        <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                            <LoadingSpinner size={32} message="Loading present employees roster..." minHeight="100px" />
+                                        </div>
+                                    );
+                                }
+
+                                const filtered = todayAttendance.filter(item => {
+                                    const emp = item.matchedEmp || {};
+                                    const name = (emp.name || item.userName || item.name || item.userId || '').toLowerCase();
+                                    const code = (emp.empCode || item.userId || '').toLowerCase();
+                                    const desig = (item.designation || item.jobTitle || emp.designation || emp.jobTitle || '').toLowerCase();
+                                    const term = presentSearchTerm.toLowerCase();
+                                    return name.includes(term) || code.includes(term) || desig.includes(term);
+                                });
+
+                                if (filtered.length === 0) {
+                                    return (
+                                        <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                             <div style={{ fontSize: '32px', marginBottom: '10px' }}>🔍</div>
+                                            <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)' }}>No Present Employees Found</h4>
+                                            <p style={{ margin: '4px 0 0', fontSize: '13px' }}>
+                                                {presentSearchTerm ? `No matches for "${presentSearchTerm}"` : 'No clock-in records logged for today yet.'}
+                                            </p>
+                                        </div>
+                                    );
+                                }
+
+                                return filtered.map((item, index) => {
+                                    const emp = item.matchedEmp || item.employee || {};
+                                    const empName = emp.name || item.userName || item.name || item.employeeName || item.userId || `Employee #${index + 1}`;
+                                    const empCode = emp.empCode || emp.emp_code || emp.employeeId || item.empCode || (item.userId && !String(item.userId).startsWith('EMP0') ? item.userId : '');
+                                    const checkInTime = item.checkIn || item.time || item.createdAt ? (item.checkIn || new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : 'Checked In';
+                                    
+                                    // Official duty mode determination: prioritize today's active punch workMode
+                                    const officialDuty = String(item.workMode || item.mode || emp.primaryWorkMode || emp.workMode || emp.designation || '').trim().toUpperCase();
+                                    const isFieldWorker = officialDuty.includes('FIELD');
+                                    
+                                    // Job title subtitle
+                                    const jobTitleText = (emp.jobTitle && emp.jobTitle !== 'OFFICE' && emp.jobTitle !== 'FIELD') 
+                                        ? emp.jobTitle 
+                                        : (emp.department || (item.designation && item.designation !== 'OFFICE' && item.designation !== 'FIELD' ? item.designation : 'Team Member'));
+
+                                    const rawPhoto = emp.profilePhotoUrl || emp.avatar || item.profilePhotoUrl;
+                                    const photoUrl = rawPhoto ? getFullUrl(rawPhoto) : null;
+
+                                    return (
+                                        <div 
+                                            key={item.id || item.userId || `present-${index}`}
+                                            style={{
+                                                padding: '14px 18px',
+                                                borderRadius: '12px',
+                                                border: '1px solid var(--border-glass)',
+                                                background: 'var(--input-bg)',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                gap: '16px',
+                                                transition: 'all 0.2s ease'
+                                            }}
+                                        >
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                                {photoUrl ? (
+                                                    <img 
+                                                        src={photoUrl} 
+                                                        alt={empName}
+                                                        onClick={() => setPreviewImage({ url: photoUrl, title: empName, subtitle: empCode ? `${empCode} • ${jobTitleText}` : jobTitleText })}
+                                                        title="Click to view full photo in same tab"
+                                                        style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--accent-primary, #2563EB)', flexShrink: 0, cursor: 'pointer' }}
+                                                        onError={(e) => {
+                                                            e.currentTarget.onerror = null;
+                                                            e.currentTarget.style.display = 'none';
+                                                            if (e.currentTarget.nextSibling) {
+                                                                e.currentTarget.nextSibling.style.display = 'flex';
+                                                            }
+                                                        }}
+                                                    />
+                                                ) : null}
+                                                <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: '#2563EB', color: '#ffffff', display: photoUrl ? 'none' : 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '15px', flexShrink: 0 }}>
+                                                    {empName.charAt(0).toUpperCase()}
+                                                </div>
+                                                <div>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                        <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 700, color: 'var(--text-primary)' }}>{empName}</h4>
+                                                        {empCode && (
+                                                            <span style={{ fontSize: '11px', color: 'var(--accent-primary, #2563EB)', fontWeight: 600, background: 'rgba(37, 99, 235, 0.1)', padding: '1px 6px', borderRadius: '4px', border: '1px solid rgba(37, 99, 235, 0.22)' }}>
+                                                                {empCode}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 500 }}>{jobTitleText}</span>
+                                                </div>
+                                            </div>
+
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                                {/* Duty Mode Badge */}
+                                                <span 
+                                                    style={{
+                                                        padding: '4px 10px',
+                                                        borderRadius: '9999px',
+                                                        fontSize: '11px',
+                                                        fontWeight: 600,
+                                                        background: isFieldWorker ? 'rgba(217, 119, 6, 0.10)' : 'rgba(37, 99, 235, 0.10)',
+                                                        color: isFieldWorker ? '#D97706' : 'var(--accent-primary, #2563EB)',
+                                                        border: isFieldWorker ? '1px solid rgba(217, 119, 6, 0.22)' : '1px solid rgba(37, 99, 235, 0.22)'
+                                                    }}
+                                                >
+                                                    {isFieldWorker ? '🚗 Field Duty' : '🏢 Office'}
+                                                </span>
+
+                                                {/* Check-In / Check-Out Time Badge */}
+                                                <div style={{ textAlign: 'right' }}>
+                                                    {(() => {
+                                                        const hasCheckedOut = item.checkOut && item.checkOut !== 'null' && item.checkOut !== 'undefined' && String(item.checkOut).trim() !== '' && String(item.checkOut).trim() !== '-';
+                                                        if (hasCheckedOut) {
+                                                            return (
+                                                                <>
+                                                                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#D97706', display: 'block' }}>
+                                                                        🔴 {item.checkOut}
+                                                                    </span>
+                                                                    <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600 }}>Clocked Out (In: {checkInTime})</span>
+                                                                </>
+                                                            );
+                                                        }
+                                                        return (
+                                                            <>
+                                                                <span style={{ fontSize: '12px', fontWeight: 700, color: '#16A34A', display: 'block' }}>
+                                                                    🟢 {checkInTime}
+                                                                </span>
+                                                                <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600 }}>Clocked In</span>
+                                                            </>
+                                                        );
+                                                    })()}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                });
+                            })()}
+                        </div>
+
+                        {/* Modal Footer */}
+                        <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border-glass)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--table-header)' }}>
+                            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                Total Present: <b style={{ color: 'var(--text-primary)' }}>{todayAttendance.length} Employees</b>
+                            </span>
+                            <button
+                                onClick={() => {
+                                    setShowPresentModal(false);
+                                    if (onViewChange) onViewChange('attendance-view');
+                                }}
+                                style={{
+                                    padding: '8px 16px',
+                                    borderRadius: '8px',
+                                    background: '#16A34A',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    fontSize: '13px',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    boxShadow: '0 2px 8px rgba(22, 163, 74, 0.22)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px'
+                                }}
+                            >
+                                View Full Attendance Register ➔
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal for Today's Absent Employees */}
+            {showAbsentModal && (
+                <div
+                    style={{
+                        position: 'fixed',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        background: 'rgba(17, 24, 39, 0.65)',
+                        backdropFilter: 'blur(6px)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 10000,
+                        padding: '20px',
+                        animation: 'fadeIn 0.2s ease-out'
+                    }}
+                    onClick={() => setShowAbsentModal(false)}
+                >
+                    <div
+                        style={{
+                            background: 'var(--bg-glass)',
+                            borderRadius: '12px',
+                            maxWidth: '680px',
+                            width: '100%',
+                            maxHeight: '85vh',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            boxShadow: 'var(--shadow-lg)',
+                            border: '1px solid var(--border-glass)',
+                            overflow: 'hidden'
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        {/* Modal Header */}
+                        <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border-glass)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--table-header)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                                <div style={{ width: '40px', height: '40px', borderRadius: '8px', background: 'rgba(220, 38, 38, 0.10)', border: '1px solid rgba(220, 38, 38, 0.22)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#DC2626', fontSize: '18px' }}>
+                                    <i className="fa-solid fa-user-xmark"></i>
+                                </div>
+                                <div>
+                                    <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.2px' }}>
+                                        Absent Employees Today
+                                    </h3>
+                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                        {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })} • <b style={{ color: '#DC2626' }}>{absentCount} Staff Absent</b>
+                                    </span>
+                                </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <button
+                                    onClick={() => fetchDetailedAttendance()}
+                                    title="Refresh attendance records"
+                                    style={{
+                                        height: '32px',
+                                        padding: '0 12px',
+                                        borderRadius: '8px',
+                                        background: 'rgba(37, 99, 235, 0.10)',
+                                        border: '1px solid rgba(37, 99, 235, 0.24)',
+                                        color: 'var(--accent-primary, #2563EB)',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '6px',
+                                        cursor: 'pointer',
+                                        fontSize: '12.5px',
+                                        fontWeight: 600
+                                    }}
+                                >
+                                    <i className="fa-solid fa-arrows-rotate"></i> Sync
+                                </button>
+                                <button
+                                    onClick={() => setShowAbsentModal(false)}
+                                    style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--bg-glass)', border: '1px solid var(--border-glass)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '14px' }}
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Search Filter Bar */}
+                        <div style={{ padding: '14px 24px', borderBottom: '1px solid var(--border-glass)', background: 'var(--bg-glass)' }}>
+                            <div style={{ position: 'relative' }}>
+                                <i className="fa-solid fa-magnifying-glass" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', fontSize: '14px' }}></i>
+                                <input
+                                    type="text"
+                                    placeholder="Search absent employee by name, code, department or location..."
+                                    value={absentSearchTerm}
+                                    onChange={(e) => setAbsentSearchTerm(e.target.value)}
+                                    style={{ width: '100%', padding: '10px 14px 10px 38px', borderRadius: '8px', border: '1px solid var(--border-glass)', background: 'var(--bg-dark)', fontSize: '13.5px', color: 'var(--text-primary)', outline: 'none' }}
+                                />
+                            </div>
+                        </div>
+
+                        {/* Absent Employees List */}
+                        <div style={{ padding: '20px 24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                            {(() => {
+                                if (allActiveEmployees.length === 0 || (todayAttendance.length === 0 && todayCount > 0)) {
+                                    return (
+                                        <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                            <LoadingSpinner size={32} message="Loading absent employees roster..." minHeight="100px" />
+                                        </div>
+                                    );
+                                }
+
+                                const term = absentSearchTerm.trim().toLowerCase();
+                                const filtered = absentEmployees.filter(emp => {
+                                    if (!term) return true;
+                                    const name = String(emp.name || '').toLowerCase();
+                                    const code = String(emp.empCode || emp.emp_code || emp.id || '').toLowerCase();
+                                    const dept = String(emp.department || '').toLowerCase();
+                                    const desig = String(emp.jobTitle || emp.designation || '').toLowerCase();
+                                    const loc = String(emp.location || '').toLowerCase();
+                                    return name.includes(term) || code.includes(term) || dept.includes(term) || desig.includes(term) || loc.includes(term);
+                                });
+
+                                if (filtered.length === 0) {
+                                    return (
+                                        <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                            <div style={{ fontSize: '32px', marginBottom: '10px' }}>{absentSearchTerm ? '🔍' : '🎉'}</div>
+                                            <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                                                {absentSearchTerm ? 'No Matching Absent Employees' : 'Zero Absentees Today'}
+                                            </h4>
+                                            <p style={{ margin: '4px 0 0', fontSize: '13px' }}>
+                                                {absentSearchTerm ? `No matches for "${absentSearchTerm}"` : 'All active staff members have clocked in today.'}
+                                            </p>
+                                        </div>
+                                    );
+                                }
+
+                                return filtered.map((emp, index) => {
+                                    const empName = emp.name || emp.empCode || emp.id || `Employee #${index + 1}`;
+                                    const empCode = emp.empCode || emp.emp_code || emp.id || '';
+                                    const jobTitleText = (emp.jobTitle && emp.jobTitle !== 'OFFICE' && emp.jobTitle !== 'FIELD')
+                                        ? emp.jobTitle
+                                        : (emp.department || (emp.designation && emp.designation !== 'OFFICE' && emp.designation !== 'FIELD' ? emp.designation : 'Team Member'));
+                                    const locationText = emp.location || '';
+                                    const initials = empName.split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase();
+
+                                    return (
+                                        <div
+                                            key={emp.id || empCode || index}
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                gap: '12px',
+                                                padding: '12px 16px',
+                                                borderRadius: '10px',
+                                                background: 'var(--bg-dark)',
+                                                border: '1px solid var(--border-glass)'
+                                            }}
+                                        >
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                                                <div style={{
+                                                    width: '38px',
+                                                    height: '38px',
+                                                    borderRadius: '10px',
+                                                    background: 'rgba(220, 38, 38, 0.12)',
+                                                    border: '1px solid rgba(220, 38, 38, 0.24)',
+                                                    color: '#DC2626',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    fontWeight: 700,
+                                                    fontSize: '13px',
+                                                    flexShrink: 0
+                                                }}>
+                                                    {initials || 'NA'}
+                                                </div>
+                                                <div style={{ minWidth: 0 }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                        <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)' }}>{empName}</span>
+                                                        {empCode && (
+                                                            <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', background: 'rgba(100, 116, 139, 0.12)', color: 'var(--text-muted)' }}>
+                                                                {empCode}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                                        {jobTitleText}{locationText ? ` • ${locationText}` : ''}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <span style={{
+                                                fontSize: '11px',
+                                                fontWeight: 700,
+                                                padding: '4px 10px',
+                                                borderRadius: '999px',
+                                                background: 'rgba(220, 38, 38, 0.10)',
+                                                border: '1px solid rgba(220, 38, 38, 0.24)',
+                                                color: '#DC2626',
+                                                whiteSpace: 'nowrap',
+                                                flexShrink: 0
+                                            }}>
+                                                Absent / Not Clocked In
+                                            </span>
+                                        </div>
+                                    );
+                                });
+                            })()}
+                        </div>
+
+                        {/* Modal Footer */}
+                        <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border-glass)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--table-header)' }}>
+                            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                Total Absent: <b style={{ color: 'var(--text-primary)' }}>{absentCount} Employees</b>
+                            </span>
+                            <button
+                                onClick={() => {
+                                    setShowAbsentModal(false);
+                                    if (onViewChange) onViewChange('attendance-view');
+                                }}
+                                style={{
+                                    padding: '8px 16px',
+                                    borderRadius: '8px',
+                                    background: '#DC2626',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    fontSize: '13px',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    boxShadow: '0 2px 8px rgba(220, 38, 38, 0.22)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px'
+                                }}
+                            >
+                                View Full Attendance Register ➔
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Keka-Style Multi-Location Holiday Calendar Management Modal */}
+            <HolidayCalendarModal
+                isOpen={showHolidayModal}
+                onClose={() => setShowHolidayModal(false)}
+                onHolidaysUpdated={(hols) => loadHolidays(hols)}
+            />
+
+            {/* Fullscreen Image Preview Lightbox Modal (Same Tab, Cut / Close Option) */}
+            {previewImage && (
+                <div 
+                    onClick={() => setPreviewImage(null)}
+                    style={{
+                        position: 'fixed',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        backgroundColor: 'rgba(15, 23, 42, 0.88)',
+                        backdropFilter: 'blur(10px)',
+                        zIndex: 99999,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '24px',
+                        animation: 'fadeIn 0.2s ease-out'
+                    }}
+                >
+                    <div 
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            position: 'relative',
+                            maxHeight: '85vh',
+                            maxWidth: '90vw',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: '16px',
+                            background: 'rgba(30, 41, 59, 0.95)',
+                            border: '1px solid rgba(255, 255, 255, 0.2)',
+                            borderRadius: '12px',
+                            padding: '28px 36px',
+                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)'
+                        }}
+                    >
+                        {/* Close / Cut ('✕') Button */}
+                        <button
+                            type="button"
+                            onClick={() => setPreviewImage(null)}
+                            style={{
+                                position: 'absolute',
+                                top: '14px',
+                                right: '14px',
+                                width: '36px',
+                                height: '36px',
+                                borderRadius: '50%',
+                                background: 'rgba(255, 255, 255, 0.15)',
+                                border: '1px solid rgba(255, 255, 255, 0.25)',
+                                color: '#ffffff',
+                                fontSize: '18px',
+                                fontWeight: '800',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s ease',
+                                zIndex: 10
+                            }}
+                            title="Close Preview (Esc)"
+                            onMouseEnter={(e) => { e.currentTarget.style.background = '#ef4444'; e.currentTarget.style.borderColor = '#ef4444'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.15)'; e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.25)'; }}
+                        >
+                            ✕
+                        </button>
+
+                        {/* Full Size Preview Image */}
+                        <img 
+                            src={previewImage.url} 
+                            alt={previewImage.title || 'Profile Photo'} 
+                            style={{
+                                maxHeight: '60vh',
+                                maxWidth: '75vw',
+                                borderRadius: '12px',
+                                objectFit: 'contain',
+                                border: '3px solid rgba(255, 255, 255, 0.3)',
+                                boxShadow: '0 15px 30px rgba(0,0,0,0.4)'
+                            }}
+                        />
+
+                        {/* Title & Info */}
+                        {previewImage.title && (
+                            <div style={{ textAlign: 'center' }}>
+                                <h3 style={{ margin: '0 0 4px 0', fontSize: '1.25rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.01em' }}>
+                                    {previewImage.title}
+                                </h3>
+                                {previewImage.subtitle && (
+                                    <span style={{ fontSize: '0.85rem', color: '#94a3b8', fontWeight: 600 }}>
+                                        {previewImage.subtitle}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
