@@ -230,7 +230,7 @@ export function OrgDashboardPage() {
   const hasOpenForm = (canCreateRequest && showRequestForm) || (isManager && showAssignForm);
 
   return (
-    <div className={`${hasOpenForm ? '' : 'wf-task-page-shell'} flex min-w-0 flex-col gap-3`}>
+    <div className={`${hasOpenForm ? '' : 'wf-dashboard-shell'} flex min-w-0 flex-col gap-4`}>
       {/* Hydro KPI Summary Bar */}
       <div
         className="shrink-0"
@@ -457,9 +457,9 @@ export function OrgDashboardPage() {
       )}
 
       {/* Split Remaining Space Equally Between Tasks & Requests */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
         {/* Tasks Section (Top 50%) */}
-        <section className="flex min-h-0 flex-1 flex-col gap-2.5">
+        <section className="flex min-h-[250px] min-w-0 flex-1 flex-col gap-2.5">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
             <SegmentedTabs
               value={cardFilter}
@@ -479,7 +479,7 @@ export function OrgDashboardPage() {
             />
 
             {isManager && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <SegmentedTabs
                   value={taskScope}
                   onChange={setTaskScope}
@@ -504,26 +504,25 @@ export function OrgDashboardPage() {
           </div>
 
           {dashboardTasksQuery.isLoading ? (
-            <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
               <LoadingSpinner label="Loading tasks..." />
             </div>
           ) : dashboardTasksQuery.isError ? (
             <Alert variant="error">{extractApiError(dashboardTasksQuery.error)}</Alert>
           ) : visibleCards.length === 0 ? (
-            <Card className="flex min-h-0 flex-1 items-center justify-center">
-              <EmptyState
-                icon={ClipboardCheck}
-                title={isManager ? 'No assigned tasks found' : 'No tasks assigned to you'}
-                description={
-                  isManager
-                    ? 'Click "Assign Task" above to assign work to any employee.'
-                    : 'Tasks assigned by your manager will appear here.'
-                }
-              />
-            </Card>
+            <EmptyState
+              className="min-h-[200px] w-full flex-1"
+              icon={ClipboardCheck}
+              title={isManager ? 'No assigned tasks found' : 'No tasks assigned to you'}
+              description={
+                isManager
+                  ? 'Click "Assign Task" above to assign work to any employee.'
+                  : 'Tasks assigned by your manager will appear here.'
+              }
+            />
           ) : (
             <TaskListTable
-              className="min-h-0 flex-1"
+              className="min-h-[220px] flex-1"
               tasks={visibleCards}
               isManager={isManager}
               onSelectTask={(task) => navigate(`/workflow/tasks/${task.id}`)}
@@ -532,11 +531,11 @@ export function OrgDashboardPage() {
         </section>
 
         {/* Requests & Dependencies Section (Bottom 50%) */}
-        <section className="flex min-h-0 flex-1 flex-col gap-2.5">
+        <section className="flex min-h-[250px] min-w-0 flex-1 flex-col gap-2.5">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold text-slate-900">Requests &amp; Dependencies</h2>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               {(() => {
                 const incomingList = incomingRequirementsQuery.data?.data || [];
                 const openIncomingCount = incomingList.filter(
@@ -569,7 +568,7 @@ export function OrgDashboardPage() {
 
             if (activeQuery.isLoading) {
               return (
-                <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
                   <LoadingSpinner label="Loading requests..." />
                 </div>
               );
@@ -579,27 +578,26 @@ export function OrgDashboardPage() {
             }
             if (items.length === 0) {
               return (
-                <Card className="flex min-h-0 flex-1 items-center justify-center">
-                  <EmptyState
-                    icon={GitPullRequest}
-                    title={
-                      requestTab === 'incoming'
-                        ? 'No requests for you'
-                        : 'No requests sent yet'
-                    }
-                    description={
-                      requestTab === 'incoming'
-                        ? 'Requests where someone tags you for files or data will appear here.'
-                        : 'Requests you raise from the Requests page will appear here.'
-                    }
-                  />
-                </Card>
+                <EmptyState
+                  className="min-h-[200px] w-full flex-1"
+                  icon={GitPullRequest}
+                  title={
+                    requestTab === 'incoming'
+                      ? 'No requests for you'
+                      : 'No requests sent yet'
+                  }
+                  description={
+                    requestTab === 'incoming'
+                      ? 'Requests where someone tags you for files or data will appear here.'
+                      : 'Requests you raise from the Requests page will appear here.'
+                  }
+                />
               );
             }
 
             return (
               <RequirementListTable
-                className="min-h-0 flex-1"
+                className="min-h-[220px] flex-1"
                 requirements={items}
                 mode={requestTab}
                 onSelectRequirement={(reqItem) => navigate(`/workflow/requirements/${reqItem.id}`)}

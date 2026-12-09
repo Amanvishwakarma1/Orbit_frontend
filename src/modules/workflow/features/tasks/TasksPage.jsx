@@ -418,17 +418,16 @@ export function TasksPage() {
       ) : tasksQuery.isError ? (
         <Alert variant="error">{extractApiError(tasksQuery.error)}</Alert>
       ) : tasks.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={ClipboardList}
-            title="No tasks found"
-            description={
-              isManager
-                ? 'Click "+ New Task" above to assign work to any employee.'
-                : 'No tasks assigned to you match the current filters.'
-            }
-          />
-        </Card>
+        <EmptyState
+          className="py-12"
+          icon={ClipboardList}
+          title="No tasks found"
+          description={
+            isManager
+              ? 'Click "+ New Task" above to assign work to any employee.'
+              : 'No tasks assigned to you match the current filters.'
+          }
+        />
       ) : viewMode === 'list' ? (
         /* Structured Single-Line Task Table */
         <TaskListTable

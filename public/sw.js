@@ -1,5 +1,5 @@
 // High-Performance Cache-First Service Worker for Hydro Platform
-const CACHE_NAME = 'hydro-static-v28';
+const CACHE_NAME = 'hydro-static-v29';
 
 
 // Install event - activate immediately

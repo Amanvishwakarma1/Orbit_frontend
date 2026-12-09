@@ -1,6 +1,6 @@
 export function FormField({ label, name, error, hint, required = false, children }) {
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-1.5">
       {label && (
         <label htmlFor={name} className="block text-sm font-medium text-slate-700">
           {label}

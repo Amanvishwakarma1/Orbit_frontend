@@ -18,8 +18,8 @@ function ReportingNode({ node, depth = 0 }) {
   return (
     <div className="space-y-2">
       <div
-        style={{ marginLeft: `${depth * 24}px` }}
-        className="flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center"
+        style={{ marginLeft: `${Math.min(depth * 20, 120)}px` }}
+        className="flex min-w-0 flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center"
       >
         <div>
           <div className="flex flex-wrap items-center gap-2">

@@ -1,6 +1,8 @@
-export function EmptyState({ icon: Icon, title, description, action = null }) {
+export function EmptyState({ icon: Icon, title, description, action = null, className = '' }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+    <div
+      className={`flex flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-white px-6 py-8 text-center ${className}`}
+    >
       {Icon && (
         <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-500">
           <Icon className="h-5 w-5" />
